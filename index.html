@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="FLOVER BOT 프로젝트 안내 페이지">
+  <title>FLOVER BOT</title>
+  <style>
+    :root { color-scheme: dark; font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 18px; color: #edf2ff; background: radial-gradient(ellipse at 15% 10%, #253b61 0, transparent 42%), #101827; }
+    main { width: min(720px, 100%); }
+    .eyebrow { color: #9db8ee; font-size: 12px; font-weight: 700; letter-spacing: .18em; }
+    h1 { margin: 14px 0 10px; font-size: clamp(38px, 8vw, 62px); letter-spacing: -.055em; }
+    .lead { max-width: 560px; color: #b9c5d9; line-height: 1.75; font-size: 16px; }
+    .panel { margin-top: 30px; padding: 24px; border: 1px solid #33445f; border-radius: 20px; background: #172337dd; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    p { color: #b9c5d9; line-height: 1.7; }
+    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+    a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 11px; color: #101827; background: #c7d8ff; font-weight: 700; text-decoration: none; }
+    a.secondary { color: #dce7ff; background: #263852; border: 1px solid #405575; }
+    footer { margin-top: 24px; color: #8291a8; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">CHATBOT PROJECT</div>
+    <h1>FLOVER BOT</h1>
+    <div class="lead">카카오톡 MessengerBotR 기반 봇과 웹 관리 화면을 개발하는 프로젝트야. 이 페이지는 프로젝트의 공식 안내 페이지야.</div>
+    <section class="panel">
+      <h2>MessengerBotR 스크립트</h2>
+      <p>카카오톡 봇 실행에 사용하는 스크립트와 관련 안내를 저장하고 있어. MessengerBotR 환경에서 사용할 파일을 확인할 수 있어.</p>
+      <div class="links">
+        <a href="https://github.com/psb0118/chatbot/blob/main/artifacts/messengerbot-r/flover-bot.js">봇 스크립트 보기</a>
+        <a class="secondary" href="https://github.com/psb0118/chatbot/tree/main/artifacts/messengerbot-r">설치 안내 보기</a>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>웹 앱 소스</h2>
+      <p>웹 인터페이스는 별도의 Vite 앱으로 관리하고 있어. 현재 저장소에는 소스 코드가 포함되어 있으며, 이 Pages 주소는 프로젝트 안내 페이지로 제공돼.</p>
+      <div class="links">
+        <a class="secondary" href="https://github.com/psb0118/chatbot/tree/main/artifacts/flober-bot">웹 앱 소스 보기</a>
+        <a class="secondary" href="https://github.com/psb0118/chatbot">GitHub 저장소</a>
+      </div>
+    </section>
+    <footer>FLOVER BOT · GitHub Pages</footer>
+  </main>
+</body>
+</html>
