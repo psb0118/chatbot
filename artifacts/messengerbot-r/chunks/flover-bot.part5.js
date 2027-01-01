@@ -284,14 +284,6 @@
                     handleSongQuiz(db, msg, 'chosung', args[0]);
                     break;
 
-                case '멤버퀴즈':
-                    handleSongQuiz(db, msg, 'member');
-                    break;
-
-                case '초성퀴즈':
-                    handleSongQuiz(db, msg, 'chosung');
-                    break;
-
                 case '멤버퀴즈순위':
                     handleMemberQuizRanking(db, msg);
                     break;
@@ -379,3 +371,11 @@
                     break;
 
                 case '상한':
+                    handleCap(db, msg, args);
+                    break;
+
+                case '사용법':
+                case '도움말':
+                case '명령어':
+                case 'help':
+                    say(msg, usageText());

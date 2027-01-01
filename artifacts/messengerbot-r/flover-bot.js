@@ -1073,7 +1073,7 @@
             db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
         }
 
-        var today = kstDay(now);
+        var today = day;
         if (user.lastStreakDate !== today) {
             var yesterday = kstDay(now - 86400000);
             if (user.lastStreakDate === yesterday) {
@@ -2187,14 +2187,6 @@
 
                 case '초성퀴즈':
                     handleSongQuiz(db, msg, 'chosung', args[0]);
-                    break;
-
-                case '멤버퀴즈':
-                    handleSongQuiz(db, msg, 'member');
-                    break;
-
-                case '초성퀴즈':
-                    handleSongQuiz(db, msg, 'chosung');
                     break;
 
                 case '멤버퀴즈순위':

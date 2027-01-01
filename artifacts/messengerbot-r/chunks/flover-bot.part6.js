@@ -1,11 +1,3 @@
-                    handleCap(db, msg, args);
-                    break;
-
-                case '사용법':
-                case '도움말':
-                case '명령어':
-                case 'help':
-                    say(msg, usageText());
                     break;
 
                 default:

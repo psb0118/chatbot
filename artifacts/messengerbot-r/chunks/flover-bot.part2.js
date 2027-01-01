@@ -311,7 +311,7 @@
             db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
         }
 
-        var today = kstDay(now);
+        var today = day;
         if (user.lastStreakDate !== today) {
             var yesterday = kstDay(now - 86400000);
             if (user.lastStreakDate === yesterday) {
