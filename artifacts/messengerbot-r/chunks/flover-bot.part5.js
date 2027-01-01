@@ -1,4 +1,6 @@
-0; ri < roomRows.length && ri < 5; ri++) {
+ines.push('');
+            lines.push('[ 방별 활동 (상위 5) ]');
+            for (var ri = 0; ri < roomRows.length && ri < 5; ri++) {
                 lines.push((ri + 1) + '. ' + roomRows[ri].room +
                     ' — 입장 ' + roomRows[ri].joins + ' · 퇴장 ' + roomRows[ri].leaves);
             }
@@ -366,7 +368,4 @@
             '!최애등록 멤버 — 최애 등록',
             '!최애순위 — 최애 멤버 순위',
             '!입덕 — 입덕일 확인',
-            '!입덕등록 날짜 — 입덕일 등록',
-            '!이름변경 이름 — 이름 변경',
-            '!추천곡 — 랜덤 추천곡',
-            '!노래퀴즈 — 프로미스나인
+            '!입덕등록 날짜 — 입덕일 

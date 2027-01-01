@@ -1053,7 +1053,8 @@
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
         if (!Array.isArray(u.badges)) u.badges = [];
-        if (!Array.isArray(u.recentMsgs)) u.recentMsgs = [];
+        if (typeof u.msgWindowStart !== 'number') u.msgWindowStart = 0;
+        if (typeof u.msgWindowCount !== 'number') u.msgWindowCount = 0;
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -1121,22 +1122,19 @@
             if (!db.users.hasOwnProperty(id)) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, exp: u.totalExp || 0 });
+            rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
         if (rows.length < 3) return;
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
-            // 뱃지 부여
-            for (var bid in db.users) {
-                if (!db.users.hasOwnProperty(bid)) continue;
-                if (db.users[bid].name === rows[i].name) {
-                    if (!Array.isArray(db.users[bid].badges)) db.users[bid].badges = [];
-                    var badgeName = '월간 TOP' + (i + 1);
-                    if (db.users[bid].badges.indexOf(badgeName) === -1) {
-                        db.users[bid].badges.push(badgeName);
-                    }
+            var winner = db.users[rows[i].id];
+            if (winner) {
+                if (!Array.isArray(winner.badges)) winner.badges = [];
+                var badgeName = '월간 TOP' + (i + 1);
+                if (winner.badges.indexOf(badgeName) === -1) {
+                    winner.badges.push(badgeName);
                 }
             }
         }
@@ -1165,18 +1163,15 @@
         }
 
         // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
-        if (!Array.isArray(user.recentMsgs)) user.recentMsgs = [];
-        var floodCutoff = now - 10000;
-        var keptMsgs = [];
-        for (var fi = 0; fi < user.recentMsgs.length; fi++) {
-            if (user.recentMsgs[fi] >= floodCutoff) keptMsgs.push(user.recentMsgs[fi]);
+        if (now - (user.msgWindowStart || 0) > 10000) {
+            user.msgWindowStart = now;
+            user.msgWindowCount = 0;
         }
-        user.recentMsgs = keptMsgs;
-        if (user.recentMsgs.length >= 8) {
+        if ((user.msgWindowCount || 0) >= 8) {
             user.lastMessageAt = now;
             return;
         }
-        user.recentMsgs.push(now);
+        user.msgWindowCount = (user.msgWindowCount || 0) + 1;
 
         var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
             ? db.settings.expDailyCap : 0;
@@ -1267,7 +1262,8 @@
             lastStreakDate: '',
             quizWrong: [],
             badges: [],
-            recentMsgs: []
+            msgWindowStart: 0,
+            msgWindowCount: 0
         };
 
         db.links[identity] = id;
@@ -2374,7 +2370,6 @@
             '!오답노트 — 틀린 퀴즈 복습',
             '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
             '!용어 — 팬 용어 사전',
-            '!시작 — 사용법 안내',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -2665,7 +2660,6 @@
 
                 case '용어':
                 case '사전':
-                case '용어사전':
                     handleGlossary(db, msg);
                     break;
 
@@ -2733,11 +2727,6 @@
 
                 case '상한':
                     handleCap(db, msg, args);
-                    break;
-
-                case '시작':
-                case '가이드':
-                    say(msg, usageText());
                     break;
 
                 case '사용법':

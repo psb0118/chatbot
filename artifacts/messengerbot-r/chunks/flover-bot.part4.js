@@ -1,4 +1,4 @@
-leave' },
+v: '강퇴되었습니다', kind: 'leave' },
         { v: '추방되었습니다', kind: 'leave' },
         { v: '참여했습니다', kind: 'join' },
         { v: '입장했습니다', kind: 'join' },
@@ -368,6 +368,4 @@ leave' },
         }
         roomRows.sort(function (a, b) { return b.total - a.total; });
         if (roomRows.length > 1) {
-            lines.push('');
-            lines.push('[ 방별 활동 (상위 5) ]');
-            for (var ri = 
+            l

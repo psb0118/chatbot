@@ -1,10 +1,12 @@
-ntinue;
-                if (db.users[bid].name === rows[i].name) {
-                    if (!Array.isArray(db.users[bid].badges)) db.users[bid].badges = [];
-                    var badgeName = '월간 TOP' + (i + 1);
-                    if (db.users[bid].badges.indexOf(badgeName) === -1) {
-                        db.users[bid].badges.push(badgeName);
-                    }
+�� 달 EXP 상위 3명'];
+        for (var i = 0; i < 3; i++) {
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+            var winner = db.users[rows[i].id];
+            if (winner) {
+                if (!Array.isArray(winner.badges)) winner.badges = [];
+                var badgeName = '월간 TOP' + (i + 1);
+                if (winner.badges.indexOf(badgeName) === -1) {
+                    winner.badges.push(badgeName);
                 }
             }
         }
@@ -33,18 +35,15 @@ ntinue;
         }
 
         // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
-        if (!Array.isArray(user.recentMsgs)) user.recentMsgs = [];
-        var floodCutoff = now - 10000;
-        var keptMsgs = [];
-        for (var fi = 0; fi < user.recentMsgs.length; fi++) {
-            if (user.recentMsgs[fi] >= floodCutoff) keptMsgs.push(user.recentMsgs[fi]);
+        if (now - (user.msgWindowStart || 0) > 10000) {
+            user.msgWindowStart = now;
+            user.msgWindowCount = 0;
         }
-        user.recentMsgs = keptMsgs;
-        if (user.recentMsgs.length >= 8) {
+        if ((user.msgWindowCount || 0) >= 8) {
             user.lastMessageAt = now;
             return;
         }
-        user.recentMsgs.push(now);
+        user.msgWindowCount = (user.msgWindowCount || 0) + 1;
 
         var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
             ? db.settings.expDailyCap : 0;
@@ -135,7 +134,8 @@ ntinue;
             lastStreakDate: '',
             quizWrong: [],
             badges: [],
-            recentMsgs: []
+            msgWindowStart: 0,
+            msgWindowCount: 0
         };
 
         db.links[identity] = id;
@@ -491,4 +491,4 @@ ntinue;
         { v: '채팅방을 나갔습니다', kind: 'leave' },
         { v: '방을 나갔습니다', kind: 'leave' },
         { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: '
+        { 

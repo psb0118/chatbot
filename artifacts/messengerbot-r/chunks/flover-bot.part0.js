@@ -324,7 +324,4 @@
     }
 
     function getSongQuizHint(song, stage) {
-        var album = getSongAlbumInfo(song);
-        var related = getRelatedAlbumSongs(song);
-
-        i
+        var album = getSongAlbumInfo(song)

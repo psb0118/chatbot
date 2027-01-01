@@ -1,4 +1,9 @@
-=======================
+' + rows[i].correct + '곡');
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    // =========================================================
     // TIMETABLE
     // =========================================================
 
@@ -377,7 +382,8 @@
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
         if (!Array.isArray(u.badges)) u.badges = [];
-        if (!Array.isArray(u.recentMsgs)) u.recentMsgs = [];
+        if (typeof u.msgWindowStart !== 'number') u.msgWindowStart = 0;
+        if (typeof u.msgWindowCount !== 'number') u.msgWindowCount = 0;
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -445,13 +451,8 @@
             if (!db.users.hasOwnProperty(id)) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, exp: u.totalExp || 0 });
+            rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
         if (rows.length < 3) return;
-        var lines = ['🏆 이번 달 EXP 상위 3명'];
-        for (var i = 0; i < 3; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
-            // 뱃지 부여
-            for (var bid in db.users) {
-                if (!db.users.hasOwnProperty(bid)) co
+        var lines = ['🏆 이�

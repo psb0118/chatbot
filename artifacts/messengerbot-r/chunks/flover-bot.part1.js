@@ -1,4 +1,7 @@
-f (stage === 1) {
+;
+        var related = getRelatedAlbumSongs(song);
+
+        if (stage === 1) {
             if (related.length > 0) {
                 var examples = [];
                 var count = Math.min(3, related.length);
@@ -340,9 +343,4 @@ f (stage === 1) {
         }
         var lines = ['[ ' + title + ' 순위 ]'];
         for (var i = 0; i < rows.length && i < 10; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    // ==================================
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — 
