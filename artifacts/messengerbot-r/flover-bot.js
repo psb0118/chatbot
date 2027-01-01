@@ -632,6 +632,7 @@
             links: {},
             songQuizRooms: {},
             songQuizScores: {},
+            joinLog: {},
             timeBypassUntil: 0,
             timeBypassActive: false
         };
@@ -674,6 +675,11 @@
         db.songQuizScores = raw.songQuizScores &&
             typeof raw.songQuizScores === 'object'
             ? raw.songQuizScores
+            : {};
+
+        db.joinLog = raw.joinLog &&
+            typeof raw.joinLog === 'object'
+            ? raw.joinLog
             : {};
 
         db.timeBypassUntil = Number(raw.timeBypassUntil) || 0;
@@ -1134,6 +1140,71 @@
     // LEVEL
     // =========================================================
 
+    // =========================================================
+    // JOIN / LEAVE (입장 / 퇴장)
+    // =========================================================
+
+    var JOIN_LEAVE_RE = /^(.+?)님이 (들어왔습니다|나갔습니다|초대되었습니다|강퇴되었습니다)\.?$/;
+
+    function handleJoinLeave(db, msg, name, type) {
+        if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
+        if (!db.joinLog[name]) db.joinLog[name] = { joins: 0, leaves: 0 };
+
+        var rec = db.joinLog[name];
+
+        if (type === '들어왔습니다' || type === '초대되었습니다') {
+            rec.joins = (rec.joins || 0) + 1;
+
+            say(
+                msg,
+                '👋 ' + name + '님이 들어왔습니다 ' +
+                '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)'
+            );
+        } else {
+            rec.leaves = (rec.leaves || 0) + 1;
+
+            say(
+                msg,
+                '👋 ' + name + '님이 나갔습니다 ' +
+                '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+            );
+        }
+    }
+
+    function handleJoinLeaveStats(db, msg) {
+        var log = db.joinLog || {};
+        var names = [];
+
+        for (var n in log) {
+            if (!log.hasOwnProperty(n)) continue;
+            names.push(n);
+        }
+
+        if (names.length === 0) {
+            say(msg, '아직 입장/퇴장 기록이 없어요.');
+            return;
+        }
+
+        names.sort(function (a, b) {
+            var ta = (log[a].joins || 0) + (log[a].leaves || 0);
+            var tb = (log[b].joins || 0) + (log[b].leaves || 0);
+            if (tb !== ta) return tb - ta;
+            return a < b ? -1 : (a > b ? 1 : 0);
+        });
+
+        var lines = ['[ 입장 / 퇴장 기록 ]'];
+
+        for (var i = 0; i < names.length && i < 20; i++) {
+            var r = log[names[i]];
+            lines.push(
+                (i + 1) + '위. ' + names[i] +
+                ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
+            );
+        }
+
+        say(msg, lines.join('\n'));
+    }
+
     function levelLines(id, user) {
         var exp = Math.max(0, user.totalExp || 0);
         var level = levelForExp(exp);
@@ -1206,6 +1277,7 @@
             '!레벨 — 내 레벨 확인',
             '!레벨 회원번호 — 다른 회원 레벨 확인',
             '!시공표 — 시공표 목록',
+            '!입퇴장 — 입장/퇴장 기록',
             '!무력화 — 관리자 전용, 비관리자 명령어 및 시공표 정지/해제',
             '!사용법 — 명령어 확인',
             '',
@@ -1236,6 +1308,15 @@
         var command = '';
 
         try {
+
+            // 입장/퇴장 시스템 메시지 감지 (가입 여부와 무관하게 동작)
+            var jlMatch = text.match(JOIN_LEAVE_RE);
+
+            if (jlMatch) {
+                handleJoinLeave(db, msg, jlMatch[1], jlMatch[2]);
+                saveDb(db);
+                return;
+            }
 
             var bypassActive = db.timeBypassActive === true ||
                 Number(db.timeBypassUntil) > nowMs();
@@ -1349,6 +1430,10 @@
 
                 case '시공표':
                     handleTimetable(msg);
+                    break;
+
+                case '입퇴장':
+                    handleJoinLeaveStats(db, msg);
                     break;
 
                 case '무력화':
