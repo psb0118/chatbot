@@ -1,7 +1,4 @@
-turn '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
-            }
-
-            return '앨범 정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올려 보세요.';
+정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올려 보세요.';
         }
 
         if (stage === 2) {
@@ -334,4 +331,14 @@ turn '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
         }
         say(msg, lines.join('\n'));
- 
+    }
+
+    // =========================================================
+    // TIMETABLE
+    // =========================================================
+
+    var TIMETABLE = [
+        { code: '새롬시', hour: 1, minute: 7 },
+        { code: '서연시', hour: 1, minute: 22 },
+        { code: '지원시', hour: 3, minute: 20 },
+        { code: '지�

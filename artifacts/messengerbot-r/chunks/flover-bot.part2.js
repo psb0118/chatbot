@@ -1,14 +1,4 @@
-   }
-
-    // =========================================================
-    // TIMETABLE
-    // =========================================================
-
-    var TIMETABLE = [
-        { code: '새롬시', hour: 1, minute: 7 },
-        { code: '서연시', hour: 1, minute: 22 },
-        { code: '지원시', hour: 3, minute: 20 },
-        { code: '지헌시', hour: 4, minute: 17 },
+��시', hour: 4, minute: 17 },
         { code: '채영시', hour: 5, minute: 14 },
         { code: '나경시', hour: 6, minute: 1 },
         { code: '하영시', hour: 9, minute: 29 },
@@ -201,7 +191,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: '',
-            adminAlerts: []
+            adminAlerts: [],
+            banned: {}
         };
     }
 
@@ -334,6 +325,8 @@
 
         db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
 
+        db.banned = raw.banned && typeof raw.banned === 'object' ? raw.banned : {};
+
         return db;
     }
 
@@ -447,4 +440,13 @@
             rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
-        if (rows.length < 3) ret
+        if (rows.length < 3) return;
+        var lines = ['🏆 이번 달 EXP 상위 3명'];
+        for (var i = 0; i < 3; i++) {
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+            var winner = db.users[rows[i].id];
+            if (winner) {
+                if (!Array.isArray(winner.badges)) winner.badges = [];
+                var badgeName = '월간 TOP' + (i + 1);
+                if (winner.badges.indexOf(badgeName) === -1) {
+                    winner.ba

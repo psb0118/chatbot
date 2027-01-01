@@ -191,6 +191,8 @@
         '· !입퇴장미집계 — 집계되지 않은 후보 목록',
         '· !입퇴장미집계초기화 — 후보 목록 비우기',
         '· !관리자 / !관리자확인 — 관리자 여부 확인',
+        '· !강퇴 <번호> — 사용자 차단 (관리자)',
+        '· !밴해제 <번호> — 차단 해제 (관리자)',
         '· !시간확인 — 현재 KST 시간 확인',
         '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
         '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
@@ -864,7 +866,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: '',
-            adminAlerts: []
+            adminAlerts: [],
+            banned: {}
         };
     }
 
@@ -996,6 +999,8 @@
             ? raw.lastMonthAnnounced : '';
 
         db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
+
+        db.banned = raw.banned && typeof raw.banned === 'object' ? raw.banned : {};
 
         return db;
     }
@@ -1814,6 +1819,35 @@
         say(msg, lines.join('\n'));
     }
 
+    function handleBan(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !강퇴 <회원번호>');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        db.banned[target] = true;
+        say(msg, '🚫 ' + target + ' 님을 차단했어요. (봇이 메시지를 무시합니다)');
+    }
+
+    function handleUnban(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !밴해제 <회원번호>');
+            return;
+        }
+        if (db.banned) delete db.banned[target];
+        say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
+    }
+
     function handleBackup(db, msg) {
         var snapshot = {
             users: db.users,
@@ -2455,6 +2489,11 @@
                 return;
             }
 
+            // 밴된 사용자는 무시합니다.
+            if (registeredUser && db.banned && db.banned[registeredUser.id]) {
+                return;
+            }
+
             recordActivity(db, msg);
 
             // 자동 백업 리마인더 (100메시지마다)
@@ -2624,6 +2663,14 @@
                 case '관리자':
                 case '관리자확인':
                     handleAdminCheck(db, msg);
+                    break;
+
+                case '강퇴':
+                    handleBan(db, msg, args);
+                    break;
+
+                case '밴해제':
+                    handleUnban(db, msg, args);
                     break;
 
                 case '시공표':

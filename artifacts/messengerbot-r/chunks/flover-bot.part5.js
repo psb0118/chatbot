@@ -1,4 +1,7 @@
-ar roomRows = [];
+�� 최애: ' + topFav + ' (' + topFavCount + '명)');
+
+        // 방별 활동 비교
+        var roomRows = [];
         for (var rr in log) {
             if (!log.hasOwnProperty(rr)) continue;
             var rlog2 = log[rr];
@@ -358,4 +361,7 @@ ar roomRows = [];
             '!최애순위 — 최애 멤버 순위',
             '!입덕 — 입덕일 확인',
             '!입덕등록 날짜 — 입덕일 등록',
-            '!이름변경 이름 — 이름 �
+            '!이름변경 이름 — 이름 변경',
+            '!추천곡 — 랜덤 추천곡',
+            '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
+            '!

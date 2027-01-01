@@ -1,19 +1,3 @@
-==========
-
-    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
-    var JOIN_LEAVE_VERBS = [
-        { v: '채팅방을 나갔습니다', kind: 'leave' },
-        { v: '방을 나갔습니다', kind: 'leave' },
-        { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: 'leave' },
-        { v: '추방되었습니다', kind: 'leave' },
-        { v: '참여했습니다', kind: 'join' },
-        { v: '입장했습니다', kind: 'join' },
-        { v: '퇴장했습니다', kind: 'leave' },
-        { v: '들어왔습니다', kind: 'join' },
-        { v: '나갔습니다', kind: 'leave' }
-    ].sort(function (a, b) { return b.v.length - a.v.length; });
-
     function parseJoinLeave(text) {
         var t = String(text || '').trim();
         if (!t) return null;
@@ -215,6 +199,35 @@
         say(msg, lines.join('\n'));
     }
 
+    function handleBan(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !강퇴 <회원번호>');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        db.banned[target] = true;
+        say(msg, '🚫 ' + target + ' 님을 차단했어요. (봇이 메시지를 무시합니다)');
+    }
+
+    function handleUnban(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !밴해제 <회원번호>');
+            return;
+        }
+        if (db.banned) delete db.banned[target];
+        say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
+    }
+
     function handleBackup(db, msg) {
         var snapshot = {
             users: db.users,
@@ -358,7 +371,4 @@
         lines.push('회원 수: ' + userCount);
         lines.push('총 EXP: ' + totalExp);
         lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
-
-        // 방별 활동 비교
-        v
+        if (topFav) lines.push('최�

@@ -1,13 +1,4 @@
-urn;
-        var lines = ['🏆 이번 달 EXP 상위 3명'];
-        for (var i = 0; i < 3; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
-            var winner = db.users[rows[i].id];
-            if (winner) {
-                if (!Array.isArray(winner.badges)) winner.badges = [];
-                var badgeName = '월간 TOP' + (i + 1);
-                if (winner.badges.indexOf(badgeName) === -1) {
-                    winner.badges.push(badgeName);
+dges.push(badgeName);
                 }
             }
         }
@@ -485,4 +476,19 @@ urn;
 
     // =========================================================
     // JOIN / LEAVE (입장 / 퇴장)
-    // ===============================================
+    // =========================================================
+
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
+        { v: '추방되었습니다', kind: 'leave' },
+        { v: '참여했습니다', kind: 'join' },
+        { v: '입장했습니다', kind: 'join' },
+        { v: '퇴장했습니다', kind: 'leave' },
+        { v: '들어왔습니다', kind: 'join' },
+        { v: '나갔습니다', kind: 'leave' }
+    ].sort(function (a, b) { return b.v.length - a.v.length; });
+

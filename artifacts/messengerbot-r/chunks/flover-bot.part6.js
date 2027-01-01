@@ -1,7 +1,4 @@
-�경',
-            '!추천곡 — 랜덤 추천곡',
-            '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
-            '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
+앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
             '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
             '!멤버퀴즈 — 멤버 이름 맞히기',
             '!초성퀴즈 — 노래 제목 초성 맞히기',
@@ -130,6 +127,11 @@
             var registeredUser = currentUser(db, msg);
 
             if (!registeredUser && !signupMatch) {
+                return;
+            }
+
+            // 밴된 사용자는 무시합니다.
+            if (registeredUser && db.banned && db.banned[registeredUser.id]) {
                 return;
             }
 
@@ -302,6 +304,14 @@
                 case '관리자':
                 case '관리자확인':
                     handleAdminCheck(db, msg);
+                    break;
+
+                case '강퇴':
+                    handleBan(db, msg, args);
+                    break;
+
+                case '밴해제':
+                    handleUnban(db, msg, args);
                     break;
 
                 case '시공표':
