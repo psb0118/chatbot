@@ -1,0 +1,381 @@
+    function handleSignUp(db, msg) {
+        var identity = identityOf(msg);
+        var linked = db.links[identity];
+
+        if (linked && db.users[linked]) {
+            say(
+                msg,
+                '🎉 이미 가입한 회원이에요 🍀\n👤 이름 : ' + db.users[linked].name +
+                '\n🆔 회원번호 : ' + linked
+            );
+            return;
+        }
+
+        var name = displayNameOf(msg);
+
+        if (!name || name === '알수없음') {
+            say(msg, '닉네임을 읽을 수 없어요.');
+            return;
+        }
+
+        if (name.length > CONFIG.NAME_MAX) {
+            name = name.slice(0, CONFIG.NAME_MAX);
+        }
+
+        var id = makeMemberId(db);
+
+        db.users[id] = {
+            name: name,
+            fav: '',
+            since: '',
+            totalExp: 0,
+            lastMessageAt: 0,
+            timeSlots: {}
+        };
+
+        db.links[identity] = id;
+
+        saveDb(db);
+
+        say(
+            msg,
+            '🎉 회원가입 완료 🍀\n👤 이름 : ' + name +
+            '\n🆔 회원번호 : ' + id
+        );
+    }
+
+    // =========================================================
+    // LINK
+    // =========================================================
+
+    function handleLink(db, msg, args) {
+        var code = String(args[0] || '')
+            .replace(/[^0-9]/g, '');
+
+        if (!code) {
+            say(msg, '사용법: !연동 회원번호');
+            return;
+        }
+
+        var user = db.users[code];
+
+        if (!user) {
+            say(msg, '해당 회원번호를 찾을 수 없어요.');
+            return;
+        }
+
+        var identity = identityOf(msg);
+        var linked = db.links[identity];
+
+        if (linked && linked !== code && db.users[linked]) {
+            say(msg, '이미 다른 회원번호로 연결되어 있어요.');
+            return;
+        }
+
+        db.links[identity] = code;
+
+        saveDb(db);
+
+        say(
+            msg,
+            '🔗 연동 완료 🍀\n👤 이름 : ' + user.name +
+            '\n🆔 회원번호 : ' + code
+        );
+    }
+
+    // =========================================================
+    // INFO
+    // =========================================================
+
+    function handleInfo(db, msg) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        var id = db.links[identityOf(msg)];
+
+        say(
+            msg,
+            '👤 내 정보\n' +
+            '👤 이름 : ' + user.name +
+            '\n🆔 회원번호 : ' + id +
+            '\n💖 최애 : ' + (user.fav || '없음') +
+            '\n🗓️ 입덕 : ' + (user.since || '없음') +
+            '\n📈 레벨 : Lv.' + levelForExp(user.totalExp) +
+            '\n📈 EXP : ' + user.totalExp
+        );
+    }
+
+    // =========================================================
+    // FAVORITE
+    // =========================================================
+
+    function handleFav(db, msg) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        say(
+            msg,
+            user.fav
+                ? '💖 내 최애 : ' + user.fav
+                : '아직 최애를 등록하지 않았어요.\n!최애등록 멤버'
+        );
+    }
+
+    function handleSetFav(db, msg, args) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        var text = args.join(' ');
+        var member = matchMember(text);
+
+        if (!member) {
+            say(
+                msg,
+                '멤버를 찾을 수 없어요.\n' +
+                MEMBERS.join(', ')
+            );
+            return;
+        }
+
+        user.fav = member;
+
+        saveDb(db);
+
+        say(msg, '😍 최애를 ' + member + ' 님으로 등록했어요!');
+    }
+
+    // =========================================================
+    // DEBUT DATE
+    // =========================================================
+
+    function handleSince(db, msg) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        say(
+            msg,
+            user.since
+                ? '🗓️ 입덕일 : ' + user.since
+                : '아직 입덕일을 등록하지 않았어요.'
+        );
+    }
+
+    function handleSetSince(db, msg, args) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        var day = parseDateInput(args.join(' '));
+
+        if (!day) {
+            say(msg, '사용법: !입덕등록 2021-05-04');
+            return;
+        }
+
+        user.since = day;
+
+        saveDb(db);
+
+        say(msg, '🗓️ 입덕일을 ' + day + ' 로 저장했어요!');
+    }
+
+    // =========================================================
+    // RENAME
+    // =========================================================
+
+    function handleRename(db, msg, args) {
+        var user = needUser(db, msg);
+
+        if (!user) return;
+
+        var name = args.join(' ')
+            .replace(/^\s+|\s+$/g, '');
+
+        if (!name) {
+            say(msg, '사용법: !이름변경 이름');
+            return;
+        }
+
+        if (name.length > CONFIG.NAME_MAX) {
+            say(msg, '이름은 ' + CONFIG.NAME_MAX + '자 이내로 정해 주세요.');
+            return;
+        }
+
+        var before = user.name;
+
+        user.name = name;
+
+        saveDb(db);
+
+        say(msg, '🆔 이름을 ' + before + ' → ' + name + ' 으로 바꿨어요!');
+    }
+
+    // =========================================================
+    // SONG RECOMMENDATION
+    // =========================================================
+
+    function handleRecommend(db, msg) {
+        if (SONGS.length === 0) {
+            say(msg, '추천곡 목록이 비어 있어요.');
+            return;
+        }
+
+        var song = pick(SONGS);
+
+        say(
+            msg,
+            '🎵 오늘의 추천곡\n' +
+            song.title +
+            ' — fromis_9\n' +
+            '💿 ' + song.album
+        );
+    }
+
+    // =========================================================
+    // TIMETABLE
+    // =========================================================
+
+    function timeText(slot) {
+        return pad2(slot.hour) + ':' + pad2(slot.minute);
+    }
+
+    function findSlot(text) {
+        var raw = String(text || '').replace(/\s/g, '');
+
+        for (var i = 0; i < TIMETABLE.length; i++) {
+            if (TIMETABLE[i].code === raw) {
+                return TIMETABLE[i];
+            }
+        }
+
+        return null;
+    }
+
+    function isTimeBypassAdmin(db, msg) {
+        var linkedId = db.links[identityOf(msg)];
+        if (!linkedId || !db.users[linkedId]) return false;
+
+        var admins = CONFIG.ADMIN_USER_IDS || [];
+
+        for (var i = 0; i < admins.length; i++) {
+            var adminId = String(admins[i] || '').replace(/\s/g, '');
+
+            if (adminId && adminId === String(linkedId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    function handleTimeBypass(db, msg) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            return;
+        }
+
+        if (db.timeBypassActive) {
+            db.timeBypassActive = false;
+            saveDb(db);
+            say(
+                msg,
+                '🔓 무력화가 해제되었어요.\n' +
+                '이제 모든 가입 회원이 원래 명령어와 시공표를 사용할 수 있어요.'
+            );
+            return;
+        }
+
+        db.timeBypassActive = true;
+        saveDb(db);
+
+        say(
+            msg,
+            '🔒 무력화가 활성화되었어요.\n' +
+            '관리자를 제외한 모든 회원의 명령어와 시공표가 정지됩니다.\n' +
+            '이 상태는 관리자가 다시 !무력화를 입력할 때까지 유지돼요.'
+        );
+    }
+
+    function claimSlot(db, msg, slot) {
+        var now = nowMs();
+        var hm = kstHourMinute(now);
+
+        if (!db.timeBypassActive && (
+            hm.hour !== slot.hour ||
+            hm.minute !== slot.minute
+        )) {
+            return;
+        }
+
+        var user = currentUser(db, msg);
+
+        if (!user) {
+            say(msg, '시공표는 가입한 회원만 이용할 수 있어요.');
+            return;
+        }
+
+        var today = kstDay(now);
+        if (!user.timeSlots) user.timeSlots = {};
+        if (user.timeSlots[slot.code] === today) {
+            say(msg, '⏳ 〈' + slot.code + '〉 은 오늘 이미 받았어요. 내일 다시 만나요 🍀');
+            return;
+        }
+
+        user.timeSlots[slot.code] = today;
+        addExp(user, CONFIG.TIMETABLE_EXP);
+        saveDb(db);
+
+        say(
+            msg,
+            '⏳ 시공표 적중!\n' +
+            slot.code +
+            ' +' + CONFIG.TIMETABLE_EXP + ' EXP\n' +
+            '📈 Lv.' + levelForExp(user.totalExp) +
+            ' · ' + user.totalExp + ' EXP'
+        );
+    }
+
+    function handleTimetable(msg) {
+        var lines = [
+            '[ 시공표 ]',
+            '한국 시간 기준 · 칸마다 하루 한 번',
+            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
+        ];
+
+        for (var i = 0; i < TIMETABLE.length; i++) {
+            lines.push(
+                '· ' + TIMETABLE[i].code +
+                ' — ' + timeText(TIMETABLE[i])
+            );
+        }
+
+        say(msg, lines.join('\n'));
+    }
+
+    // =========================================================
+    // LEVEL
+    // =========================================================
+
+    // =========================================================
+    // JOIN / LEAVE (입장 / 퇴장)
+    // =========================================================
+
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
+        { v: '추방되었습니다', kind: 'leave' },
+        { v: '참여했습니다', kind: 'join' },
+        { v: '입장했습니다', kind: 'join' },
+        { v: '퇴장했습니다', kind: 'leave' },
+        { v: '들어왔습니다', kind: 'join' },
+        { v: '나갔습니다', kind: 'leave' }
+    ].sort(function (a, b) { return b.v.length - a.v.length; });
+
+    function parseJoinLeave(text) {
+        var t = String(text || '').trim();
