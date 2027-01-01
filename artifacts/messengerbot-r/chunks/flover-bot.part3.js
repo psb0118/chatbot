@@ -1,7 +1,3 @@
-    // DEBUT DATE
-    // =========================================================
-
-    function handleSince(db, msg) {
         var user = needUser(db, msg);
 
         if (!user) return;
@@ -273,8 +269,9 @@
     function looksLikeJoinLeave(text) {
         var t = String(text || '').trim();
         if (!t) return false;
-        if (t.indexOf('님이') < 0) return false;
-        var keywords = ['들어', '나갔', '입장', '퇴장', '참여', '초대', '강퇴', '추방', '방'];
+        // 문장 끝이어야 하고, '님이'와 동사 꼬리가 있어야 합니다.
+        if (!/님이\s*.+[다요。.]$/.test(t)) return false;
+        var keywords = ['들어', '나갔', '입장', '퇴장', '참여', '초대', '강퇴', '추방'];
         for (var i = 0; i < keywords.length; i++) {
             if (t.indexOf(keywords[i]) >= 0) return true;
         }
@@ -379,3 +376,6 @@
                 ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
             );
         }
+
+        say(msg, lines.join('\n'));
+    }

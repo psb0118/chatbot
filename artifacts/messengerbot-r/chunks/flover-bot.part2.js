@@ -168,10 +168,6 @@
         );
     }
 
-    function kstDayKey(ms) {
-        return kstDay(ms);
-    }
-
     function recordActivity(db, msg) {
         var user = currentUser(db, msg);
 
@@ -190,7 +186,7 @@
             ? db.settings.expDailyCap : 0;
         var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
             ? db.settings.expRoomCap : 0;
-        var day = kstDayKey(now);
+        var day = kstDay(now);
 
         if (cap > 0) {
             if (user.expDate !== day) {
@@ -379,3 +375,7 @@
     }
 
     // =========================================================
+    // DEBUT DATE
+    // =========================================================
+
+    function handleSince(db, msg) {

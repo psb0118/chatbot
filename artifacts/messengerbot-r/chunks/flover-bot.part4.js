@@ -1,7 +1,4 @@
 
-        say(msg, lines.join('\n'));
-    }
-
     function handleUnmatchedJoinLeave(db, msg) {
         var list = db.unmatchedJoinLeave || [];
         if (list.length === 0) {
@@ -35,31 +32,30 @@
     }
 
     function handleBackup(db, msg) {
-        db.backup = {
-            at: nowMs(),
-            data: {
-                users: db.users,
-                links: db.links,
-                songQuizRooms: db.songQuizRooms,
-                songQuizScores: db.songQuizScores,
-                memberQuizScores: db.memberQuizScores,
-                chosungQuizScores: db.chosungQuizScores,
-                joinLog: db.joinLog,
-                unmatchedJoinLeave: db.unmatchedJoinLeave,
-                settings: db.settings,
-                timeBypassActive: db.timeBypassActive
-            }
+        var snapshot = {
+            users: db.users,
+            links: db.links,
+            songQuizRooms: db.songQuizRooms,
+            songQuizScores: db.songQuizScores,
+            memberQuizScores: db.memberQuizScores,
+            chosungQuizScores: db.chosungQuizScores,
+            joinLog: db.joinLog,
+            unmatchedJoinLeave: db.unmatchedJoinLeave,
+            settings: db.settings,
+            timeBypassActive: db.timeBypassActive
         };
+        db.backup = { at: nowMs(), json: JSON.stringify(snapshot) };
         saveDb(db);
         say(msg, '데이터를 백업했어요.\n백업 시각: ' + formatKst(db.backup.at));
     }
 
     function handleRestore(db, msg) {
-        if (!db.backup || typeof db.backup.data !== 'object') {
+        if (!db.backup || typeof db.backup.json !== 'string') {
             say(msg, '복원할 백업이 없어요. 먼저 !백업 을 실행해 주세요.');
             return;
         }
-        var d = db.backup.data;
+        var d;
+        try { d = JSON.parse(db.backup.json); } catch (e) { say(msg, '백업 데이터가 손상되었어요.'); return; }
         db.users = d.users || {};
         db.links = d.links || {};
         db.songQuizRooms = d.songQuizRooms || {};
@@ -75,7 +71,7 @@
     }
 
     function handleBackupInfo(db, msg) {
-        if (!db.backup || typeof db.backup.data !== 'object') {
+        if (!db.backup || typeof db.backup.json !== 'string') {
             say(msg, '백업이 없어요. !백업 으로 생성해 주세요.');
             return;
         }
@@ -108,11 +104,11 @@
     }
 
     function formatKst(ms) {
-        var d = new Date(ms || 0);
-        return d.getFullYear() + '-' +
-            pad2(d.getMonth() + 1) + '-' +
-            pad2(d.getDate()) + ' ' +
-            pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+        var d = new Date((ms || 0) + 9 * 3600000);
+        return d.getUTCFullYear() + '-' +
+            pad2(d.getUTCMonth() + 1) + '-' +
+            pad2(d.getUTCDate()) + ' ' +
+            pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
     }
 
     function levelLines(id, user) {
@@ -378,4 +374,8 @@
 
                 case '입퇴장':
                     handleJoinLeaveStats(db, msg, args[0]);
+                    break;
+
+                case '입퇴장미집계':
+                    handleUnmatchedJoinLeave(db, msg);
                     break;

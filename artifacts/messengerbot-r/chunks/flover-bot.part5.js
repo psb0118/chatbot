@@ -1,8 +1,4 @@
 
-                case '입퇴장미집계':
-                    handleUnmatchedJoinLeave(db, msg);
-                    break;
-
                 case '입퇴장미집계초기화':
                     handleUnmatchedJoinLeaveClear(db, msg);
                     break;
