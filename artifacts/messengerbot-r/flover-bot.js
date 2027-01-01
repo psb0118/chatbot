@@ -143,7 +143,17 @@
     // =========================================================
 
     var EXTRA_COMMANDS = [
-        '· !레벨 회원번호 — 해당 회원의 레벨 확인'
+        '· !레벨 회원번호 — 해당 회원의 레벨 확인',
+        '· !멤버퀴즈 — 멤버 이름 맞히기',
+        '· !초성퀴즈 — 노래 제목 초성 맞히기',
+        '· !멤버퀴즈순위 / !초성퀴즈순위 — 퀴즈 순위',
+        '· !입퇴장 방 — 이 방의 입장/퇴장 기록',
+        '· !입퇴장미집계 — 집계되지 않은 후보 목록',
+        '· !입퇴장미집계초기화 — 후보 목록 비우기',
+        '· !관리자 / !관리자확인 — 관리자 여부 확인',
+        '· !시간확인 — 현재 KST 시간 확인',
+        '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
+        '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)'
     ];
 
     // =========================================================
@@ -314,43 +324,138 @@
             '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
     }
 
+    function shuffleString(s) {
+        var arr = String(s || '').split('');
+        for (var i = arr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
+        }
+        return arr.join('');
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+
     function handleSongQuiz(db, msg, mode) {
         var user = needUser(db, msg);
         if (!user) return;
-        if (!SONGS || SONGS.length === 0) {
-            say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
-            return;
-        }
+        mode = mode || 'song';
         if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
         var room = quizRoomKey(msg);
         if (db.songQuizRooms[room]) {
             say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
             return;
         }
-        mode = mode || 'song';
-        var song = pick(SONGS);
-        db.songQuizRooms[room] = {
-            songIndex: SONGS.indexOf(song),
-            mode: mode,
-            hintStage: 0,
-            startedAt: nowMs()
-        };
+
+        var quiz = { mode: mode, hintStage: 0, startedAt: nowMs() };
+
+        if (mode === 'member') {
+            if (!MEMBERS || MEMBERS.length === 0) {
+                say(msg, '멤버 목록이 비어 있어요.');
+                return;
+            }
+            var mi = Math.floor(Math.random() * MEMBERS.length);
+            quiz.kind = 'member';
+            quiz.memberIndex = mi;
+            quiz.shuffled = shuffleString(MEMBERS[mi].replace(/\s+/g, ''));
+        } else {
+            if (!SONGS || SONGS.length === 0) {
+                say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
+                return;
+            }
+            var song = pick(SONGS);
+            quiz.kind = 'song';
+            quiz.songIndex = SONGS.indexOf(song);
+            if (mode === 'chosung') quiz.mode = 'chosung';
+        }
+
+        db.songQuizRooms[room] = quiz;
         saveDb(db);
-        say(msg, getQuizQuestion(song, mode));
+        say(msg, getQuizQuestionFromQuiz(quiz));
+    }
+
+    function getQuizQuestionFromQuiz(quiz) {
+        if (quiz.kind === 'member') {
+            var name = MEMBERS[quiz.memberIndex];
+            return '[ 멤버 맞히기 ]\n' +
+                '다음 글자들을 재배열해 멤버 이름을 맞혀 보세요!\n' +
+                quiz.shuffled + '\n' +
+                '정답은 채팅으로 멤버 이름을 입력하면 돼요.\n' +
+                '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
+        }
+        var song = SONGS[quiz.songIndex];
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') {
+            return '[ 초성 맞히기 ]\n' +
+                '다음 초성을 보고 노래 제목을 맞혀 보세요!\n' +
+                chosungOf(song.title) + '\n' +
+                '정답은 채팅으로 노래 제목을 입력하면 돼요.\n' +
+                '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
+        }
+        return getQuizQuestion(song, mode);
+    }
+
+    function getQuizAnswerFromQuiz(quiz) {
+        if (quiz.kind === 'member') {
+            return MEMBERS[quiz.memberIndex];
+        }
+        var song = SONGS[quiz.songIndex];
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') return song.title;
+        return getQuizAnswer(song, mode);
     }
 
     function handleSongQuizHint(db, msg) {
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) {
-            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈 또는 !연도퀴즈로 시작해 주세요.');
+        if (!quiz) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈 또는 !초성퀴즈로 시작해 주세요.');
+            return;
+        }
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈 또는 !초성퀴즈로 시작해 주세요.');
             return;
         }
         quiz.hintStage = Math.min((quiz.hintStage || 0) + 1, 3);
         saveDb(db);
 
+        if (quiz.kind === 'member') {
+            var mname = MEMBERS[quiz.memberIndex];
+            var hstage = quiz.hintStage || 0;
+            var mhint = hstage === 1
+                ? '이름 길이: ' + mname.length + '글자'
+                : hstage === 2
+                    ? '첫 글자: ' + mname.charAt(0)
+                    : 'fromis_9 멤버 중 한 명이에요.';
+            say(msg, '[ 추가 힌트 ' + hstage + ' ]\n' + mhint);
+            return;
+        }
+
         var song = SONGS[quiz.songIndex];
         var mode = quiz.mode || 'song';
+        if (mode === 'chosung') {
+            var chint = quiz.hintStage === 1
+                ? '앨범명: ' + getSongAlbumInfo(song).name
+                : quiz.hintStage === 2
+                    ? '제목 길이: ' + song.title.length + '글자'
+                    : 'fromis_9의 노래 제목이에요.';
+            say(msg, '[ 추가 힌트 ' + (quiz.hintStage || 0) + ' ]\n' + chint);
+            return;
+        }
         var album = getSongAlbumInfo(song);
         var hint;
 
@@ -376,43 +481,57 @@
     function handleSongQuizGiveUp(db, msg) {
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) {
+        if (!quiz) {
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
             return;
         }
-        var song = SONGS[quiz.songIndex];
-        var answer = getQuizAnswer(song, quiz.mode || 'song');
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.');
+            return;
+        }
+        var answer = getQuizAnswerFromQuiz(quiz);
         delete db.songQuizRooms[room];
         saveDb(db);
-        say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈');
+        say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈 / !멤버퀴즈 / !초성퀴즈');
     }
 
     function handleSongQuizAnswer(db, msg, answer) {
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) return false;
+        if (!quiz) return false;
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
         var userId = db.links[identityOf(msg)];
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
-        var song = SONGS[quiz.songIndex];
         var mode = quiz.mode || 'song';
-        var expected = getQuizAnswer(song, mode);
-        var isCorrect = mode === 'song'
-            ? songAnswerMatches(answer, song)
-            : normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        var expected = getQuizAnswerFromQuiz(quiz);
+        var isCorrect;
+        if (quiz.kind === 'member') {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        } else if (mode === 'chosung') {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        } else if (mode === 'song') {
+            isCorrect = songAnswerMatches(answer, SONGS[quiz.songIndex]);
+        } else {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        }
 
         if (isCorrect) {
-            if (!db.songQuizScores || typeof db.songQuizScores !== 'object') db.songQuizScores = {};
-            if (!db.songQuizScores[userId]) db.songQuizScores[userId] = { correct: 0 };
-            db.songQuizScores[userId].correct = (db.songQuizScores[userId].correct || 0) + 1;
+            var scoreKey = 'songQuizScores';
+            if (quiz.kind === 'member') scoreKey = 'memberQuizScores';
+            else if (mode === 'chosung') scoreKey = 'chosungQuizScores';
+            if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
+            if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
+            db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
             addExp(db.users[userId], 10);
             delete db.songQuizRooms[room];
             saveDb(db);
+            var ans = getQuizAnswerFromQuiz(quiz);
             say(msg,
-                '정답입니다!\n' + song.title + ' — ' + song.album + '\n' +
-                '+10 EXP 적립!\n다음 퀴즈: !노래퀴즈'
+                '정답입니다!\n' + ans + '\n' +
+                '+10 EXP 적립!\n다음 퀴즈: !노래퀴즈 / !멤버퀴즈 / !초성퀴즈'
             );
         } else {
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
@@ -421,7 +540,19 @@
     }
 
     function handleSongQuizRanking(db, msg) {
-        var scores = db.songQuizScores || {};
+        handleQuizRanking(db, msg, 'songQuizScores', '노래 퀴즈');
+    }
+
+    function handleMemberQuizRanking(db, msg) {
+        handleQuizRanking(db, msg, 'memberQuizScores', '멤버 퀴즈');
+    }
+
+    function handleChosungQuizRanking(db, msg) {
+        handleQuizRanking(db, msg, 'chosungQuizScores', '초성 퀴즈');
+    }
+
+    function handleQuizRanking(db, msg, scoreKey, title) {
+        var scores = db[scoreKey] || {};
         var rows = [];
         for (var id in scores) {
             if (!scores.hasOwnProperty(id)) continue;
@@ -434,10 +565,10 @@
             return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
         });
         if (rows.length === 0) {
-            say(msg, '아직 노래 퀴즈 정답 기록이 없어요.');
+            say(msg, '아직 ' + title + ' 정답 기록이 없어요.');
             return;
         }
-        var lines = ['[ 노래 퀴즈 순위 ]'];
+        var lines = ['[ ' + title + ' 순위 ]'];
         for (var i = 0; i < rows.length && i < 10; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
         }
@@ -625,12 +756,18 @@
 
     function emptyDb() {
         return {
-            version: 4,
+            version: 5,
             users: {},
             links: {},
             songQuizRooms: {},
             songQuizScores: {},
+            memberQuizScores: {},
+            chosungQuizScores: {},
             joinLog: {},
+            unmatchedJoinLeave: [],
+            roomExp: {},
+            backup: null,
+            settings: { expDailyCap: 0, expRoomCap: 0 },
             timeBypassActive: false
         };
     }
@@ -652,7 +789,7 @@
 
         var db = emptyDb();
 
-        db.version = raw.version || 4;
+        db.version = raw.version || 5;
 
         db.users = raw.users &&
             typeof raw.users === 'object'
@@ -674,10 +811,65 @@
             ? raw.songQuizScores
             : {};
 
-        db.joinLog = raw.joinLog &&
-            typeof raw.joinLog === 'object'
-            ? raw.joinLog
+        // joinLog 마이그레이션: 예전 평면 구조 {name:{joins,leaves}} 는
+        // '__all__' 방 아래로 옮깁니다.
+        if (raw.joinLog && typeof raw.joinLog === 'object') {
+            var migratedJoinLog = {};
+            var hasOld = false;
+            for (var jk in raw.joinLog) {
+                if (!raw.joinLog.hasOwnProperty(jk)) continue;
+                var jv = raw.joinLog[jk];
+                if (jv && typeof jv === 'object' &&
+                    (jv.joins !== undefined || jv.leaves !== undefined) &&
+                    jv.joins !== undefined && typeof jv.joins === 'number') {
+                    hasOld = true;
+                    break;
+                }
+            }
+            if (hasOld) {
+                migratedJoinLog['__all__'] = raw.joinLog;
+                db.joinLog = migratedJoinLog;
+            } else {
+                db.joinLog = raw.joinLog;
+            }
+        } else {
+            db.joinLog = {};
+        }
+
+        db.memberQuizScores = raw.memberQuizScores &&
+            typeof raw.memberQuizScores === 'object'
+            ? raw.memberQuizScores
             : {};
+
+        db.chosungQuizScores = raw.chosungQuizScores &&
+            typeof raw.chosungQuizScores === 'object'
+            ? raw.chosungQuizScores
+            : {};
+
+        db.unmatchedJoinLeave = raw.unmatchedJoinLeave &&
+            Array.isArray(raw.unmatchedJoinLeave)
+            ? raw.unmatchedJoinLeave
+            : [];
+
+        db.roomExp = raw.roomExp &&
+            typeof raw.roomExp === 'object'
+            ? raw.roomExp
+            : {};
+
+        db.backup = (raw.backup && typeof raw.backup === 'object')
+            ? raw.backup
+            : null;
+
+        if (raw.settings && typeof raw.settings === 'object') {
+            db.settings = {
+                expDailyCap: typeof raw.settings.expDailyCap === 'number'
+                    ? raw.settings.expDailyCap : 0,
+                expRoomCap: typeof raw.settings.expRoomCap === 'number'
+                    ? raw.settings.expRoomCap : 0
+            };
+        } else {
+            db.settings = { expDailyCap: 0, expRoomCap: 0 };
+        }
 
         db.timeBypassActive = raw.timeBypassActive === true;
 
@@ -738,6 +930,10 @@
         );
     }
 
+    function kstDayKey(ms) {
+        return kstDay(ms);
+    }
+
     function recordActivity(db, msg) {
         var user = currentUser(db, msg);
 
@@ -752,8 +948,41 @@
             return;
         }
 
+        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
+            ? db.settings.expDailyCap : 0;
+        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
+            ? db.settings.expRoomCap : 0;
+        var day = kstDayKey(now);
+
+        if (cap > 0) {
+            if (user.expDate !== day) {
+                user.expDate = day;
+                user.expToday = 0;
+            }
+            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
+                return;
+            }
+        }
+
+        if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
         user.lastMessageAt = now;
         addExp(user, CONFIG.EXP_PER_MESSAGE);
+        if (cap > 0) {
+            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
+        }
     }
 
     // =========================================================
@@ -864,7 +1093,9 @@
             '\n💖 최애 : ' + (user.fav || '없음') +
             '\n🗓️ 입덕 : ' + (user.since || '없음') +
             '\n📈 레벨 : Lv.' + levelForExp(user.totalExp) +
-            '\n📈 EXP : ' + user.totalExp
+            '\n📈 EXP : ' + user.totalExp +
+            '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
+            '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
         );
     }
 
@@ -1117,6 +1348,15 @@
         say(msg, lines.join('\n'));
     }
 
+    function handleTimeCheck(msg) {
+        var now = nowMs();
+        say(msg,
+            '[ 시간 확인 ]\n' +
+            '현재 KST: ' + formatKst(now) + '\n' +
+            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
+        );
+    }
+
     // =========================================================
     // LEVEL
     // =========================================================
@@ -1173,14 +1413,40 @@
         return null;
     }
 
+    function looksLikeJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return false;
+        if (t.indexOf('님이') < 0) return false;
+        var keywords = ['들어', '나갔', '입장', '퇴장', '참여', '초대', '강퇴', '추방', '방'];
+        for (var i = 0; i < keywords.length; i++) {
+            if (t.indexOf(keywords[i]) >= 0) return true;
+        }
+        return false;
+    }
+
+    function recordUnmatchedJoinLeave(db, text) {
+        if (!db.unmatchedJoinLeave || !Array.isArray(db.unmatchedJoinLeave))
+            db.unmatchedJoinLeave = [];
+        if (db.unmatchedJoinLeave.indexOf(text) >= 0) return;
+        db.unmatchedJoinLeave.push(text);
+        if (db.unmatchedJoinLeave.length > 50) {
+            db.unmatchedJoinLeave = db.unmatchedJoinLeave.slice(-50);
+        }
+    }
+
+
     function handleJoinLeave(db, msg, names, kind) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
+        var room = quizRoomKey(msg);
+        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
+            db.joinLog[room] = {};
+        var roomLog = db.joinLog[room];
 
         for (var i = 0; i < names.length; i++) {
             var name = names[i];
 
-            if (!db.joinLog[name]) db.joinLog[name] = { joins: 0, leaves: 0 };
-            var rec = db.joinLog[name];
+            if (!roomLog[name]) roomLog[name] = { joins: 0, leaves: 0 };
+            var rec = roomLog[name];
 
             if (kind === 'join') {
                 rec.joins = (rec.joins || 0) + 1;
@@ -1202,13 +1468,34 @@
         }
     }
 
-    function handleJoinLeaveStats(db, msg) {
-        var log = db.joinLog || {};
-        var names = [];
+    function handleJoinLeaveStats(db, msg, scope) {
+        var room = quizRoomKey(msg);
+        var rooms = [];
+        if (scope === '방' || scope === 'room') {
+            rooms = [room];
+        } else {
+            for (var r in db.joinLog || {}) {
+                if (db.joinLog.hasOwnProperty(r)) rooms.push(r);
+            }
+        }
 
-        for (var n in log) {
-            if (!log.hasOwnProperty(n)) continue;
-            names.push(n);
+        // 이름별로 집계합니다.
+        var agg = {};
+        for (var ri = 0; ri < rooms.length; ri++) {
+            var rlog = (db.joinLog || {})[rooms[ri]];
+            if (!rlog || typeof rlog !== 'object') continue;
+            for (var n in rlog) {
+                if (!rlog.hasOwnProperty(n)) continue;
+                var rec = rlog[n];
+                if (!agg[n]) agg[n] = { joins: 0, leaves: 0 };
+                agg[n].joins += (rec.joins || 0);
+                agg[n].leaves += (rec.leaves || 0);
+            }
+        }
+
+        var names = [];
+        for (var nk in agg) {
+            if (agg.hasOwnProperty(nk)) names.push(nk);
         }
 
         if (names.length === 0) {
@@ -1217,16 +1504,19 @@
         }
 
         names.sort(function (a, b) {
-            var ta = (log[a].joins || 0) + (log[a].leaves || 0);
-            var tb = (log[b].joins || 0) + (log[b].leaves || 0);
+            var ta = (agg[a].joins || 0) + (agg[a].leaves || 0);
+            var tb = (agg[b].joins || 0) + (agg[b].leaves || 0);
             if (tb !== ta) return tb - ta;
             return a < b ? -1 : (a > b ? 1 : 0);
         });
 
-        var lines = ['[ 입장 / 퇴장 기록 ]'];
+        var title = (scope === '방' || scope === 'room')
+            ? '[ 입장 / 퇴장 기록 (이 방) ]'
+            : '[ 입장 / 퇴장 기록 (전체) ]';
+        var lines = [title];
 
         for (var i = 0; i < names.length && i < 20; i++) {
-            var r = log[names[i]];
+            var r = agg[names[i]];
             lines.push(
                 (i + 1) + '위. ' + names[i] +
                 ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
@@ -1234,6 +1524,119 @@
         }
 
         say(msg, lines.join('\n'));
+    }
+
+    function handleUnmatchedJoinLeave(db, msg) {
+        var list = db.unmatchedJoinLeave || [];
+        if (list.length === 0) {
+            say(msg, '집계되지 않은 입장/퇴장 후보가 없어요.');
+            return;
+        }
+        var lines = ['[ 집계되지 않은 후보 ]'];
+        for (var i = 0; i < list.length && i < 30; i++) {
+            lines.push((i + 1) + '. ' + list[i]);
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    function handleUnmatchedJoinLeaveClear(db, msg) {
+        db.unmatchedJoinLeave = [];
+        say(msg, '집계되지 않은 후보 목록을 비웠어요.');
+    }
+
+    function handleAdminCheck(db, msg) {
+        var identity = identityOf(msg);
+        var linkedId = db.links[identity];
+        var isAdmin = !!(linkedId && (CONFIG.ADMIN_USER_IDS || []).indexOf(linkedId) >= 0);
+        var lines = ['[ 관리자 확인 ]'];
+        lines.push('현재 계정: ' + (linkedId || '미가입'));
+        lines.push('관리자 여부: ' + (isAdmin ? '예' : '아니오'));
+        lines.push('등록된 관리자 수: ' + ((CONFIG.ADMIN_USER_IDS || []).length));
+        if (!isAdmin) {
+            lines.push('!정보 로 회원번호를 확인한 뒤 ADMIN_USER_IDS 배열에 추가하세요.');
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    function handleBackup(db, msg) {
+        db.backup = {
+            at: nowMs(),
+            data: {
+                users: db.users,
+                links: db.links,
+                songQuizRooms: db.songQuizRooms,
+                songQuizScores: db.songQuizScores,
+                memberQuizScores: db.memberQuizScores,
+                chosungQuizScores: db.chosungQuizScores,
+                joinLog: db.joinLog,
+                unmatchedJoinLeave: db.unmatchedJoinLeave,
+                settings: db.settings,
+                timeBypassActive: db.timeBypassActive
+            }
+        };
+        saveDb(db);
+        say(msg, '데이터를 백업했어요.\n백업 시각: ' + formatKst(db.backup.at));
+    }
+
+    function handleRestore(db, msg) {
+        if (!db.backup || typeof db.backup.data !== 'object') {
+            say(msg, '복원할 백업이 없어요. 먼저 !백업 을 실행해 주세요.');
+            return;
+        }
+        var d = db.backup.data;
+        db.users = d.users || {};
+        db.links = d.links || {};
+        db.songQuizRooms = d.songQuizRooms || {};
+        db.songQuizScores = d.songQuizScores || {};
+        db.memberQuizScores = d.memberQuizScores || {};
+        db.chosungQuizScores = d.chosungQuizScores || {};
+        db.joinLog = d.joinLog || {};
+        db.unmatchedJoinLeave = d.unmatchedJoinLeave || [];
+        db.settings = d.settings || db.settings;
+        db.timeBypassActive = d.timeBypassActive === true;
+        saveDb(db);
+        say(msg, '백업 데이터를 복원했어요.\n백업 시각: ' + formatKst(db.backup.at));
+    }
+
+    function handleBackupInfo(db, msg) {
+        if (!db.backup || typeof db.backup.data !== 'object') {
+            say(msg, '백업이 없어요. !백업 으로 생성해 주세요.');
+            return;
+        }
+        say(msg, '백업 시각: ' + formatKst(db.backup.at));
+    }
+
+    function handleCap(db, msg, args) {
+        if (!db.settings || typeof db.settings !== 'object')
+            db.settings = { expDailyCap: 0, expRoomCap: 0 };
+        var sub = args[0];
+        var n = parseInt(args[1], 10);
+        if (sub === '일일') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
+            db.settings.expDailyCap = n;
+            say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
+        } else if (sub === '방') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 방 <숫자>'); return; }
+            db.settings.expRoomCap = n;
+            say(msg, '방 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
+        } else if (sub === '상태') {
+            say(msg,
+                '[ EXP 상한 ]\n' +
+                '일일: ' + (db.settings.expDailyCap || 0) + '\n' +
+                '방: ' + (db.settings.expRoomCap || 0) + '\n' +
+                '0이면 해제입니다.'
+            );
+        } else {
+            say(msg, '사용법: !상한 일일/방 <숫자> 또는 !상한 상태');
+        }
+    }
+
+    function formatKst(ms) {
+        var d = new Date(ms || 0);
+        return d.getFullYear() + '-' +
+            pad2(d.getMonth() + 1) + '-' +
+            pad2(d.getDate()) + ' ' +
+            pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     }
 
     function levelLines(id, user) {
@@ -1302,13 +1705,18 @@
             '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
             '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
             '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
+            '!멤버퀴즈 — 멤버 이름 맞히기',
+            '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
+            '!멤버퀴즈순위 — 멤버 퀴즈 순위',
+            '!초성퀴즈순위 — 초성 퀴즈 순위',
             '!레벨 — 내 레벨 확인',
             '!레벨 회원번호 — 다른 회원 레벨 확인',
             '!시공표 — 시공표 목록',
-            '!입퇴장 — 입장/퇴장 기록',
+            '!입퇴장 — 입장/퇴장 기록 (전체)',
+            '!입퇴장 방 — 이 방의 입장/퇴장 기록',
             '!무력화 — 관리자 전용, 비관리자 명령어 및 시공표 정지/해제',
             '!사용법 — 명령어 확인',
             '',
@@ -1347,6 +1755,12 @@
                 handleJoinLeave(db, msg, jl.names, jl.kind);
                 saveDb(db);
                 return;
+            }
+
+            // 집계되지 않은 입장/퇴장 형태 후보를 수집합니다.
+            if (looksLikeJoinLeave(text)) {
+                recordUnmatchedJoinLeave(db, text);
+                saveDb(db);
             }
 
             var admin = isTimeBypassAdmin(db, msg);
@@ -1441,6 +1855,22 @@
                     handleSongQuiz(db, msg, 'year');
                     break;
 
+                case '멤버퀴즈':
+                    handleSongQuiz(db, msg, 'member');
+                    break;
+
+                case '초성퀴즈':
+                    handleSongQuiz(db, msg, 'chosung');
+                    break;
+
+                case '멤버퀴즈순위':
+                    handleMemberQuizRanking(db, msg);
+                    break;
+
+                case '초성퀴즈순위':
+                    handleChosungQuizRanking(db, msg);
+                    break;
+
                 case '힌트':
                     handleSongQuizHint(db, msg);
                     break;
@@ -1457,16 +1887,49 @@
                     handleLevel(db, msg, args);
                     break;
 
+                case '관리자':
+                case '관리자확인':
+                    handleAdminCheck(db, msg);
+                    break;
+
                 case '시공표':
                     handleTimetable(msg);
                     break;
 
+                case '시간확인':
+                    handleTimeCheck(msg);
+                    break;
+
                 case '입퇴장':
-                    handleJoinLeaveStats(db, msg);
+                    handleJoinLeaveStats(db, msg, args[0]);
+                    break;
+
+                case '입퇴장미집계':
+                    handleUnmatchedJoinLeave(db, msg);
+                    break;
+
+                case '입퇴장미집계초기화':
+                    handleUnmatchedJoinLeaveClear(db, msg);
                     break;
 
                 case '무력화':
                     handleTimeBypass(db, msg);
+                    break;
+
+                case '백업':
+                    handleBackup(db, msg);
+                    break;
+
+                case '복원':
+                    handleRestore(db, msg);
+                    break;
+
+                case '백업정보':
+                    handleBackupInfo(db, msg);
+                    break;
+
+                case '상한':
+                    handleCap(db, msg, args);
                     break;
 
                 case '사용법':

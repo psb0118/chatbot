@@ -143,7 +143,17 @@
     // =========================================================
 
     var EXTRA_COMMANDS = [
-        '· !레벨 회원번호 — 해당 회원의 레벨 확인'
+        '· !레벨 회원번호 — 해당 회원의 레벨 확인',
+        '· !멤버퀴즈 — 멤버 이름 맞히기',
+        '· !초성퀴즈 — 노래 제목 초성 맞히기',
+        '· !멤버퀴즈순위 / !초성퀴즈순위 — 퀴즈 순위',
+        '· !입퇴장 방 — 이 방의 입장/퇴장 기록',
+        '· !입퇴장미집계 — 집계되지 않은 후보 목록',
+        '· !입퇴장미집계초기화 — 후보 목록 비우기',
+        '· !관리자 / !관리자확인 — 관리자 여부 확인',
+        '· !시간확인 — 현재 KST 시간 확인',
+        '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
+        '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)'
     ];
 
     // =========================================================
@@ -314,68 +324,58 @@
             '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
     }
 
+    function shuffleString(s) {
+        var arr = String(s || '').split('');
+        for (var i = arr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
+        }
+        return arr.join('');
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+
     function handleSongQuiz(db, msg, mode) {
         var user = needUser(db, msg);
         if (!user) return;
-        if (!SONGS || SONGS.length === 0) {
-            say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
-            return;
-        }
+        mode = mode || 'song';
         if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
         var room = quizRoomKey(msg);
         if (db.songQuizRooms[room]) {
             say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
             return;
         }
-        mode = mode || 'song';
-        var song = pick(SONGS);
-        db.songQuizRooms[room] = {
-            songIndex: SONGS.indexOf(song),
-            mode: mode,
-            hintStage: 0,
-            startedAt: nowMs()
-        };
-        saveDb(db);
-        say(msg, getQuizQuestion(song, mode));
-    }
 
-    function handleSongQuizHint(db, msg) {
-        var room = quizRoomKey(msg);
-        var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) {
-            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈 또는 !연도퀴즈로 시작해 주세요.');
-            return;
-        }
-        quiz.hintStage = Math.min((quiz.hintStage || 0) + 1, 3);
-        saveDb(db);
+        var quiz = { mode: mode, hintStage: 0, startedAt: nowMs() };
 
-        var song = SONGS[quiz.songIndex];
-        var mode = quiz.mode || 'song';
-        var album = getSongAlbumInfo(song);
-        var hint;
-
-        if (mode === 'album') {
-            hint = quiz.hintStage === 1
-                ? '발매 연도: ' + (album.year || '정보 없음')
-                : quiz.hintStage === 2
-                    ? '앨범에 수록된 곡 중 하나는 ' + song.title + ' 입니다.'
-                    : '앨범명은 ' + album.name.length + '글자(공백 포함)입니다.';
-        } else if (mode === 'year') {
-            hint = quiz.hintStage === 1
-                ? '앨범명: ' + album.name
-                : quiz.hintStage === 2
-                    ? 'fromis_9의 활동 시기와 앨범 발매 흐름을 떠올려 보세요.'
-                    : '정답은 네 자리 숫자입니다.';
+        if (mode === 'member') {
+            if (!MEMBERS || MEMBERS.length === 0) {
+                say(msg, '멤버 목록이 비어 있어요.');
+                return;
+            }
+            var mi = Math.floor(Math.random() * MEMBERS.length);
+            quiz.kind = 'member';
+            quiz.memberIndex = mi;
+            quiz.shuffled = shuffleString(MEMBERS[mi].replace(/\s+/g, ''));
         } else {
-            hint = getSongQuizHint(song, quiz.hintStage);
-        }
-
-        say(msg, '[ 추가 힌트 ' + quiz.hintStage + ' ]\n' + hint);
-    }
-
-    function handleSongQuizGiveUp(db, msg) {
-        var room = quizRoomKey(msg);
-        var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) {
-            say(msg, '현재 진행 중인 퀴즈가 없어요.');
-            return;
+            if (!SONGS || SONGS.length === 0) {
+                say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
+                return;
+            }
+            var song = pick(SONGS);
+            quiz.kind = 'song';

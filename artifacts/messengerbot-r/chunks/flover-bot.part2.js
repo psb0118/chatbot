@@ -1,3 +1,232 @@
+            songQuizScores: {},
+            memberQuizScores: {},
+            chosungQuizScores: {},
+            joinLog: {},
+            unmatchedJoinLeave: [],
+            roomExp: {},
+            backup: null,
+            settings: { expDailyCap: 0, expRoomCap: 0 },
+            timeBypassActive: false
+        };
+    }
+
+    function loadDb() {
+        var raw = null;
+
+        try {
+            if (Database.exists(CONFIG.DB_NAME)) {
+                raw = Database.readObject(CONFIG.DB_NAME);
+            }
+        } catch (e) {
+            Log.e('DB 읽기 실패: ' + e, false);
+        }
+
+        if (!raw || typeof raw !== 'object') {
+            return emptyDb();
+        }
+
+        var db = emptyDb();
+
+        db.version = raw.version || 5;
+
+        db.users = raw.users &&
+            typeof raw.users === 'object'
+            ? raw.users
+            : {};
+
+        db.links = raw.links &&
+            typeof raw.links === 'object'
+            ? raw.links
+            : {};
+
+        db.songQuizRooms = raw.songQuizRooms &&
+            typeof raw.songQuizRooms === 'object'
+            ? raw.songQuizRooms
+            : {};
+
+        db.songQuizScores = raw.songQuizScores &&
+            typeof raw.songQuizScores === 'object'
+            ? raw.songQuizScores
+            : {};
+
+        // joinLog 마이그레이션: 예전 평면 구조 {name:{joins,leaves}} 는
+        // '__all__' 방 아래로 옮깁니다.
+        if (raw.joinLog && typeof raw.joinLog === 'object') {
+            var migratedJoinLog = {};
+            var hasOld = false;
+            for (var jk in raw.joinLog) {
+                if (!raw.joinLog.hasOwnProperty(jk)) continue;
+                var jv = raw.joinLog[jk];
+                if (jv && typeof jv === 'object' &&
+                    (jv.joins !== undefined || jv.leaves !== undefined) &&
+                    jv.joins !== undefined && typeof jv.joins === 'number') {
+                    hasOld = true;
+                    break;
+                }
+            }
+            if (hasOld) {
+                migratedJoinLog['__all__'] = raw.joinLog;
+                db.joinLog = migratedJoinLog;
+            } else {
+                db.joinLog = raw.joinLog;
+            }
+        } else {
+            db.joinLog = {};
+        }
+
+        db.memberQuizScores = raw.memberQuizScores &&
+            typeof raw.memberQuizScores === 'object'
+            ? raw.memberQuizScores
+            : {};
+
+        db.chosungQuizScores = raw.chosungQuizScores &&
+            typeof raw.chosungQuizScores === 'object'
+            ? raw.chosungQuizScores
+            : {};
+
+        db.unmatchedJoinLeave = raw.unmatchedJoinLeave &&
+            Array.isArray(raw.unmatchedJoinLeave)
+            ? raw.unmatchedJoinLeave
+            : [];
+
+        db.roomExp = raw.roomExp &&
+            typeof raw.roomExp === 'object'
+            ? raw.roomExp
+            : {};
+
+        db.backup = (raw.backup && typeof raw.backup === 'object')
+            ? raw.backup
+            : null;
+
+        if (raw.settings && typeof raw.settings === 'object') {
+            db.settings = {
+                expDailyCap: typeof raw.settings.expDailyCap === 'number'
+                    ? raw.settings.expDailyCap : 0,
+                expRoomCap: typeof raw.settings.expRoomCap === 'number'
+                    ? raw.settings.expRoomCap : 0
+            };
+        } else {
+            db.settings = { expDailyCap: 0, expRoomCap: 0 };
+        }
+
+        db.timeBypassActive = raw.timeBypassActive === true;
+
+        return db;
+    }
+
+    function saveDb(db) {
+        try {
+            Database.writeObject(CONFIG.DB_NAME, db);
+            return true;
+        } catch (e) {
+            Log.e('DB 저장 실패: ' + e, false);
+            return false;
+        }
+    }
+
+    // =========================================================
+    // MESSAGE
+    // =========================================================
+
+    function say(msg, text) {
+        try {
+            msg.reply(String(text));
+        } catch (e) {
+            Log.e('답장 실패: ' + e, false);
+        }
+    }
+
+    // =========================================================
+    // USER MANAGEMENT
+    // =========================================================
+
+    function currentUser(db, msg) {
+        var id = db.links[identityOf(msg)];
+
+        if (!id || !db.users[id]) {
+            return null;
+        }
+
+        return db.users[id];
+    }
+
+    function needUser(db, msg) {
+        var user = currentUser(db, msg);
+
+        if (!user) {
+            say(msg, '아직 가입하지 않았어요.\n"!가입" 을 먼저 보내 주세요.');
+            return null;
+        }
+
+        return user;
+    }
+
+    function addExp(user, amount) {
+        user.totalExp = Math.max(
+            0,
+            (user.totalExp || 0) + amount
+        );
+    }
+
+    function kstDayKey(ms) {
+        return kstDay(ms);
+    }
+
+    function recordActivity(db, msg) {
+        var user = currentUser(db, msg);
+
+        if (!user) return;
+
+        var now = nowMs();
+
+        if (
+            now - (user.lastMessageAt || 0) <
+            CONFIG.MESSAGE_COOLDOWN_MS
+        ) {
+            return;
+        }
+
+        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
+            ? db.settings.expDailyCap : 0;
+        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
+            ? db.settings.expRoomCap : 0;
+        var day = kstDayKey(now);
+
+        if (cap > 0) {
+            if (user.expDate !== day) {
+                user.expDate = day;
+                user.expToday = 0;
+            }
+            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
+                return;
+            }
+        }
+
+        if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        user.lastMessageAt = now;
+        addExp(user, CONFIG.EXP_PER_MESSAGE);
+        if (cap > 0) {
+            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
+        }
+    }
+
+    // =========================================================
+    // SIGN UP
+    // =========================================================
+
     function handleSignUp(db, msg) {
         var identity = identityOf(msg);
         var linked = db.links[identity];
@@ -102,7 +331,9 @@
             '\n💖 최애 : ' + (user.fav || '없음') +
             '\n🗓️ 입덕 : ' + (user.since || '없음') +
             '\n📈 레벨 : Lv.' + levelForExp(user.totalExp) +
-            '\n📈 EXP : ' + user.totalExp
+            '\n📈 EXP : ' + user.totalExp +
+            '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
+            '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
         );
     }
 
@@ -148,234 +379,3 @@
     }
 
     // =========================================================
-    // DEBUT DATE
-    // =========================================================
-
-    function handleSince(db, msg) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        say(
-            msg,
-            user.since
-                ? '🗓️ 입덕일 : ' + user.since
-                : '아직 입덕일을 등록하지 않았어요.'
-        );
-    }
-
-    function handleSetSince(db, msg, args) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        var day = parseDateInput(args.join(' '));
-
-        if (!day) {
-            say(msg, '사용법: !입덕등록 2021-05-04');
-            return;
-        }
-
-        user.since = day;
-
-        saveDb(db);
-
-        say(msg, '🗓️ 입덕일을 ' + day + ' 로 저장했어요!');
-    }
-
-    // =========================================================
-    // RENAME
-    // =========================================================
-
-    function handleRename(db, msg, args) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        var name = args.join(' ')
-            .replace(/^\s+|\s+$/g, '');
-
-        if (!name) {
-            say(msg, '사용법: !이름변경 이름');
-            return;
-        }
-
-        if (name.length > CONFIG.NAME_MAX) {
-            say(msg, '이름은 ' + CONFIG.NAME_MAX + '자 이내로 정해 주세요.');
-            return;
-        }
-
-        var before = user.name;
-
-        user.name = name;
-
-        saveDb(db);
-
-        say(msg, '🆔 이름을 ' + before + ' → ' + name + ' 으로 바꿨어요!');
-    }
-
-    // =========================================================
-    // SONG RECOMMENDATION
-    // =========================================================
-
-    function handleRecommend(db, msg) {
-        if (SONGS.length === 0) {
-            say(msg, '추천곡 목록이 비어 있어요.');
-            return;
-        }
-
-        var song = pick(SONGS);
-
-        say(
-            msg,
-            '🎵 오늘의 추천곡\n' +
-            song.title +
-            ' — fromis_9\n' +
-            '💿 ' + song.album
-        );
-    }
-
-    // =========================================================
-    // TIMETABLE
-    // =========================================================
-
-    function timeText(slot) {
-        return pad2(slot.hour) + ':' + pad2(slot.minute);
-    }
-
-    function findSlot(text) {
-        var raw = String(text || '').replace(/\s/g, '');
-
-        for (var i = 0; i < TIMETABLE.length; i++) {
-            if (TIMETABLE[i].code === raw) {
-                return TIMETABLE[i];
-            }
-        }
-
-        return null;
-    }
-
-    function isTimeBypassAdmin(db, msg) {
-        var linkedId = db.links[identityOf(msg)];
-        if (!linkedId || !db.users[linkedId]) return false;
-
-        var admins = CONFIG.ADMIN_USER_IDS || [];
-
-        for (var i = 0; i < admins.length; i++) {
-            var adminId = String(admins[i] || '').replace(/\s/g, '');
-
-            if (adminId && adminId === String(linkedId)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    function handleTimeBypass(db, msg) {
-        if (!isTimeBypassAdmin(db, msg)) {
-            return;
-        }
-
-        if (db.timeBypassActive) {
-            db.timeBypassActive = false;
-            saveDb(db);
-            say(
-                msg,
-                '🔓 무력화가 해제되었어요.\n' +
-                '이제 모든 가입 회원이 원래 명령어와 시공표를 사용할 수 있어요.'
-            );
-            return;
-        }
-
-        db.timeBypassActive = true;
-        saveDb(db);
-
-        say(
-            msg,
-            '🔒 무력화가 활성화되었어요.\n' +
-            '관리자를 제외한 모든 회원의 명령어와 시공표가 정지됩니다.\n' +
-            '이 상태는 관리자가 다시 !무력화를 입력할 때까지 유지돼요.'
-        );
-    }
-
-    function claimSlot(db, msg, slot) {
-        var now = nowMs();
-        var hm = kstHourMinute(now);
-
-        if (!db.timeBypassActive && (
-            hm.hour !== slot.hour ||
-            hm.minute !== slot.minute
-        )) {
-            return;
-        }
-
-        var user = currentUser(db, msg);
-
-        if (!user) {
-            say(msg, '시공표는 가입한 회원만 이용할 수 있어요.');
-            return;
-        }
-
-        var today = kstDay(now);
-        if (!user.timeSlots) user.timeSlots = {};
-        if (user.timeSlots[slot.code] === today) {
-            say(msg, '⏳ 〈' + slot.code + '〉 은 오늘 이미 받았어요. 내일 다시 만나요 🍀');
-            return;
-        }
-
-        user.timeSlots[slot.code] = today;
-        addExp(user, CONFIG.TIMETABLE_EXP);
-        saveDb(db);
-
-        say(
-            msg,
-            '⏳ 시공표 적중!\n' +
-            slot.code +
-            ' +' + CONFIG.TIMETABLE_EXP + ' EXP\n' +
-            '📈 Lv.' + levelForExp(user.totalExp) +
-            ' · ' + user.totalExp + ' EXP'
-        );
-    }
-
-    function handleTimetable(msg) {
-        var lines = [
-            '[ 시공표 ]',
-            '한국 시간 기준 · 칸마다 하루 한 번',
-            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
-        ];
-
-        for (var i = 0; i < TIMETABLE.length; i++) {
-            lines.push(
-                '· ' + TIMETABLE[i].code +
-                ' — ' + timeText(TIMETABLE[i])
-            );
-        }
-
-        say(msg, lines.join('\n'));
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    // =========================================================
-    // JOIN / LEAVE (입장 / 퇴장)
-    // =========================================================
-
-    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
-    var JOIN_LEAVE_VERBS = [
-        { v: '채팅방을 나갔습니다', kind: 'leave' },
-        { v: '방을 나갔습니다', kind: 'leave' },
-        { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: 'leave' },
-        { v: '추방되었습니다', kind: 'leave' },
-        { v: '참여했습니다', kind: 'join' },
-        { v: '입장했습니다', kind: 'join' },
-        { v: '퇴장했습니다', kind: 'leave' },
-        { v: '들어왔습니다', kind: 'join' },
-        { v: '나갔습니다', kind: 'leave' }
-    ].sort(function (a, b) { return b.v.length - a.v.length; });
-
-    function parseJoinLeave(text) {
-        var t = String(text || '').trim();

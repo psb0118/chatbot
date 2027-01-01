@@ -1,37 +1,156 @@
+            quiz.songIndex = SONGS.indexOf(song);
+            if (mode === 'chosung') quiz.mode = 'chosung';
+        }
+
+        db.songQuizRooms[room] = quiz;
+        saveDb(db);
+        say(msg, getQuizQuestionFromQuiz(quiz));
+    }
+
+    function getQuizQuestionFromQuiz(quiz) {
+        if (quiz.kind === 'member') {
+            var name = MEMBERS[quiz.memberIndex];
+            return '[ 멤버 맞히기 ]\n' +
+                '다음 글자들을 재배열해 멤버 이름을 맞혀 보세요!\n' +
+                quiz.shuffled + '\n' +
+                '정답은 채팅으로 멤버 이름을 입력하면 돼요.\n' +
+                '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
         }
         var song = SONGS[quiz.songIndex];
-        var answer = getQuizAnswer(song, quiz.mode || 'song');
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') {
+            return '[ 초성 맞히기 ]\n' +
+                '다음 초성을 보고 노래 제목을 맞혀 보세요!\n' +
+                chosungOf(song.title) + '\n' +
+                '정답은 채팅으로 노래 제목을 입력하면 돼요.\n' +
+                '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
+        }
+        return getQuizQuestion(song, mode);
+    }
+
+    function getQuizAnswerFromQuiz(quiz) {
+        if (quiz.kind === 'member') {
+            return MEMBERS[quiz.memberIndex];
+        }
+        var song = SONGS[quiz.songIndex];
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') return song.title;
+        return getQuizAnswer(song, mode);
+    }
+
+    function handleSongQuizHint(db, msg) {
+        var room = quizRoomKey(msg);
+        var quiz = db.songQuizRooms && db.songQuizRooms[room];
+        if (!quiz) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈 또는 !초성퀴즈로 시작해 주세요.');
+            return;
+        }
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈 또는 !초성퀴즈로 시작해 주세요.');
+            return;
+        }
+        quiz.hintStage = Math.min((quiz.hintStage || 0) + 1, 3);
+        saveDb(db);
+
+        if (quiz.kind === 'member') {
+            var mname = MEMBERS[quiz.memberIndex];
+            var hstage = quiz.hintStage || 0;
+            var mhint = hstage === 1
+                ? '이름 길이: ' + mname.length + '글자'
+                : hstage === 2
+                    ? '첫 글자: ' + mname.charAt(0)
+                    : 'fromis_9 멤버 중 한 명이에요.';
+            say(msg, '[ 추가 힌트 ' + hstage + ' ]\n' + mhint);
+            return;
+        }
+
+        var song = SONGS[quiz.songIndex];
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') {
+            var chint = quiz.hintStage === 1
+                ? '앨범명: ' + getSongAlbumInfo(song).name
+                : quiz.hintStage === 2
+                    ? '제목 길이: ' + song.title.length + '글자'
+                    : 'fromis_9의 노래 제목이에요.';
+            say(msg, '[ 추가 힌트 ' + (quiz.hintStage || 0) + ' ]\n' + chint);
+            return;
+        }
+        var album = getSongAlbumInfo(song);
+        var hint;
+
+        if (mode === 'album') {
+            hint = quiz.hintStage === 1
+                ? '발매 연도: ' + (album.year || '정보 없음')
+                : quiz.hintStage === 2
+                    ? '앨범에 수록된 곡 중 하나는 ' + song.title + ' 입니다.'
+                    : '앨범명은 ' + album.name.length + '글자(공백 포함)입니다.';
+        } else if (mode === 'year') {
+            hint = quiz.hintStage === 1
+                ? '앨범명: ' + album.name
+                : quiz.hintStage === 2
+                    ? 'fromis_9의 활동 시기와 앨범 발매 흐름을 떠올려 보세요.'
+                    : '정답은 네 자리 숫자입니다.';
+        } else {
+            hint = getSongQuizHint(song, quiz.hintStage);
+        }
+
+        say(msg, '[ 추가 힌트 ' + quiz.hintStage + ' ]\n' + hint);
+    }
+
+    function handleSongQuizGiveUp(db, msg) {
+        var room = quizRoomKey(msg);
+        var quiz = db.songQuizRooms && db.songQuizRooms[room];
+        if (!quiz) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.');
+            return;
+        }
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) {
+            say(msg, '현재 진행 중인 퀴즈가 없어요.');
+            return;
+        }
+        var answer = getQuizAnswerFromQuiz(quiz);
         delete db.songQuizRooms[room];
         saveDb(db);
-        say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈');
+        say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈 / !멤버퀴즈 / !초성퀴즈');
     }
 
     function handleSongQuizAnswer(db, msg, answer) {
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
-        if (!quiz || typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex]) return false;
+        if (!quiz) return false;
+        if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
         var userId = db.links[identityOf(msg)];
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
-        var song = SONGS[quiz.songIndex];
         var mode = quiz.mode || 'song';
-        var expected = getQuizAnswer(song, mode);
-        var isCorrect = mode === 'song'
-            ? songAnswerMatches(answer, song)
-            : normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        var expected = getQuizAnswerFromQuiz(quiz);
+        var isCorrect;
+        if (quiz.kind === 'member') {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        } else if (mode === 'chosung') {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        } else if (mode === 'song') {
+            isCorrect = songAnswerMatches(answer, SONGS[quiz.songIndex]);
+        } else {
+            isCorrect = normalizeSongAnswer(answer) === normalizeSongAnswer(expected);
+        }
 
         if (isCorrect) {
-            if (!db.songQuizScores || typeof db.songQuizScores !== 'object') db.songQuizScores = {};
-            if (!db.songQuizScores[userId]) db.songQuizScores[userId] = { correct: 0 };
-            db.songQuizScores[userId].correct = (db.songQuizScores[userId].correct || 0) + 1;
+            var scoreKey = 'songQuizScores';
+            if (quiz.kind === 'member') scoreKey = 'memberQuizScores';
+            else if (mode === 'chosung') scoreKey = 'chosungQuizScores';
+            if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
+            if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
+            db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
             addExp(db.users[userId], 10);
             delete db.songQuizRooms[room];
             saveDb(db);
+            var ans = getQuizAnswerFromQuiz(quiz);
             say(msg,
-                '정답입니다!\n' + song.title + ' — ' + song.album + '\n' +
-                '+10 EXP 적립!\n다음 퀴즈: !노래퀴즈'
+                '정답입니다!\n' + ans + '\n' +
+                '+10 EXP 적립!\n다음 퀴즈: !노래퀴즈 / !멤버퀴즈 / !초성퀴즈'
             );
         } else {
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
@@ -40,7 +159,19 @@
     }
 
     function handleSongQuizRanking(db, msg) {
-        var scores = db.songQuizScores || {};
+        handleQuizRanking(db, msg, 'songQuizScores', '노래 퀴즈');
+    }
+
+    function handleMemberQuizRanking(db, msg) {
+        handleQuizRanking(db, msg, 'memberQuizScores', '멤버 퀴즈');
+    }
+
+    function handleChosungQuizRanking(db, msg) {
+        handleQuizRanking(db, msg, 'chosungQuizScores', '초성 퀴즈');
+    }
+
+    function handleQuizRanking(db, msg, scoreKey, title) {
+        var scores = db[scoreKey] || {};
         var rows = [];
         for (var id in scores) {
             if (!scores.hasOwnProperty(id)) continue;
@@ -53,10 +184,10 @@
             return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
         });
         if (rows.length === 0) {
-            say(msg, '아직 노래 퀴즈 정답 기록이 없어요.');
+            say(msg, '아직 ' + title + ' 정답 기록이 없어요.');
             return;
         }
-        var lines = ['[ 노래 퀴즈 순위 ]'];
+        var lines = ['[ ' + title + ' 순위 ]'];
         for (var i = 0; i < rows.length && i < 10; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
         }
@@ -244,138 +375,7 @@
 
     function emptyDb() {
         return {
-            version: 4,
+            version: 5,
             users: {},
             links: {},
             songQuizRooms: {},
-            songQuizScores: {},
-            joinLog: {},
-            timeBypassActive: false
-        };
-    }
-
-    function loadDb() {
-        var raw = null;
-
-        try {
-            if (Database.exists(CONFIG.DB_NAME)) {
-                raw = Database.readObject(CONFIG.DB_NAME);
-            }
-        } catch (e) {
-            Log.e('DB 읽기 실패: ' + e, false);
-        }
-
-        if (!raw || typeof raw !== 'object') {
-            return emptyDb();
-        }
-
-        var db = emptyDb();
-
-        db.version = raw.version || 4;
-
-        db.users = raw.users &&
-            typeof raw.users === 'object'
-            ? raw.users
-            : {};
-
-        db.links = raw.links &&
-            typeof raw.links === 'object'
-            ? raw.links
-            : {};
-
-        db.songQuizRooms = raw.songQuizRooms &&
-            typeof raw.songQuizRooms === 'object'
-            ? raw.songQuizRooms
-            : {};
-
-        db.songQuizScores = raw.songQuizScores &&
-            typeof raw.songQuizScores === 'object'
-            ? raw.songQuizScores
-            : {};
-
-        db.joinLog = raw.joinLog &&
-            typeof raw.joinLog === 'object'
-            ? raw.joinLog
-            : {};
-
-        db.timeBypassActive = raw.timeBypassActive === true;
-
-        return db;
-    }
-
-    function saveDb(db) {
-        try {
-            Database.writeObject(CONFIG.DB_NAME, db);
-            return true;
-        } catch (e) {
-            Log.e('DB 저장 실패: ' + e, false);
-            return false;
-        }
-    }
-
-    // =========================================================
-    // MESSAGE
-    // =========================================================
-
-    function say(msg, text) {
-        try {
-            msg.reply(String(text));
-        } catch (e) {
-            Log.e('답장 실패: ' + e, false);
-        }
-    }
-
-    // =========================================================
-    // USER MANAGEMENT
-    // =========================================================
-
-    function currentUser(db, msg) {
-        var id = db.links[identityOf(msg)];
-
-        if (!id || !db.users[id]) {
-            return null;
-        }
-
-        return db.users[id];
-    }
-
-    function needUser(db, msg) {
-        var user = currentUser(db, msg);
-
-        if (!user) {
-            say(msg, '아직 가입하지 않았어요.\n"!가입" 을 먼저 보내 주세요.');
-            return null;
-        }
-
-        return user;
-    }
-
-    function addExp(user, amount) {
-        user.totalExp = Math.max(
-            0,
-            (user.totalExp || 0) + amount
-        );
-    }
-
-    function recordActivity(db, msg) {
-        var user = currentUser(db, msg);
-
-        if (!user) return;
-
-        var now = nowMs();
-
-        if (
-            now - (user.lastMessageAt || 0) <
-            CONFIG.MESSAGE_COOLDOWN_MS
-        ) {
-            return;
-        }
-
-        user.lastMessageAt = now;
-        addExp(user, CONFIG.EXP_PER_MESSAGE);
-    }
-
-    // =========================================================
-    // SIGN UP
-    // =========================================================
-
