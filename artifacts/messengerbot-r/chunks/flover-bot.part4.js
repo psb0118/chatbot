@@ -1,6 +1,4 @@
-OIN_LEAVE_VERBS[i];
-            var v = item.v;
-            if (core.length <= v.length) continue;
+    if (core.length <= v.length) continue;
             if (core.slice(-v.length) !== v) continue;
 
             var nameMatch = core.slice(0, core.length - v.length).trim()
@@ -224,11 +222,15 @@ OIN_LEAVE_VERBS[i];
             say(msg, '관리자만 사용할 수 있어요.');
             return;
         }
-        if (!db.banned || Object.keys(db.banned).length === 0) {
+        if (!db.banned) db.banned = {};
+        var ids = [];
+        for (var bid in db.banned) {
+            if (db.banned.hasOwnProperty(bid)) ids.push(bid);
+        }
+        if (ids.length === 0) {
             say(msg, '차단된 사용자가 없어요.');
             return;
         }
-        var ids = Object.keys(db.banned);
         say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
     }
 
@@ -375,4 +377,4 @@ OIN_LEAVE_VERBS[i];
         lines.push('회원 수: ' + userCount);
         lines.push('총 EXP: ' + totalExp);
         lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) lines.push('최다 최애: ' +
+        if (topFav) line

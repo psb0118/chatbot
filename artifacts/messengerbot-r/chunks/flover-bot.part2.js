@@ -1,5 +1,4 @@
-�', hour: 9, minute: 29 },
-        { code: '지선시', hour: 11, minute: 23 },
+       { code: '지선시', hour: 11, minute: 23 },
         { code: '규리시', hour: 12, minute: 27 },
         { code: '111', hour: 1, minute: 11 },
         { code: '222', hour: 2, minute: 22 },
@@ -460,4 +459,5 @@
         );
     }
 
-    function r
+    function recordActivity(db, msg) {
+        var user 

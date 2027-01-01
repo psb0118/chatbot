@@ -1,5 +1,4 @@
-ecordActivity(db, msg) {
-        var user = currentUser(db, msg);
+= currentUser(db, msg);
 
         if (!user) return;
 
@@ -487,4 +486,6 @@ ecordActivity(db, msg) {
         if (t !== core && t !== core + '.' && t !== core + '。') return null;
 
         for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
-            var item = J
+            var item = JOIN_LEAVE_VERBS[i];
+            var v = item.v;
+        

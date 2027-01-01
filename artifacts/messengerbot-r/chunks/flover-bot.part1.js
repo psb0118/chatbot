@@ -1,4 +1,4 @@
-곡을 떠올려 보세요.';
+�� 보세요.';
         }
 
         if (stage === 2) {
@@ -344,4 +344,5 @@
         { code: '지헌시', hour: 4, minute: 17 },
         { code: '채영시', hour: 5, minute: 14 },
         { code: '나경시', hour: 6, minute: 1 },
-        { code: '하영�
+        { code: '하영시', hour: 9, minute: 29 },
+ 

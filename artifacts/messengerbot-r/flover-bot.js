@@ -1854,11 +1854,15 @@
             say(msg, '관리자만 사용할 수 있어요.');
             return;
         }
-        if (!db.banned || Object.keys(db.banned).length === 0) {
+        if (!db.banned) db.banned = {};
+        var ids = [];
+        for (var bid in db.banned) {
+            if (db.banned.hasOwnProperty(bid)) ids.push(bid);
+        }
+        if (ids.length === 0) {
             say(msg, '차단된 사용자가 없어요.');
             return;
         }
-        var ids = Object.keys(db.banned);
         say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
     }
 

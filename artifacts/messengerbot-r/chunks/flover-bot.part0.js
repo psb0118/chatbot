@@ -331,4 +331,4 @@
                 return '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
             }
 
-            return '앨범 정보: ' + album.full + '\n이 앨범에 수록된 
+            return '앨범 정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올�
