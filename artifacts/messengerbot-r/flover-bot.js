@@ -332,7 +332,6 @@
         db.songQuizRooms[room] = {
             songIndex: SONGS.indexOf(song),
             mode: mode,
-            startedBy: db.links[identityOf(msg)],
             hintStage: 0,
             startedAt: nowMs()
         };
@@ -406,9 +405,8 @@
 
         if (isCorrect) {
             if (!db.songQuizScores || typeof db.songQuizScores !== 'object') db.songQuizScores = {};
-            if (!db.songQuizScores[userId]) db.songQuizScores[userId] = { correct: 0, played: 0 };
+            if (!db.songQuizScores[userId]) db.songQuizScores[userId] = { correct: 0 };
             db.songQuizScores[userId].correct = (db.songQuizScores[userId].correct || 0) + 1;
-            db.songQuizScores[userId].played = (db.songQuizScores[userId].played || 0) + 1;
             addExp(db.users[userId], 10);
             delete db.songQuizRooms[room];
             saveDb(db);
@@ -633,7 +631,6 @@
             songQuizRooms: {},
             songQuizScores: {},
             joinLog: {},
-            timeBypassUntil: 0,
             timeBypassActive: false
         };
     }
@@ -682,7 +679,6 @@
             ? raw.joinLog
             : {};
 
-        db.timeBypassUntil = Number(raw.timeBypassUntil) || 0;
         db.timeBypassActive = raw.timeBypassActive === true;
 
         return db;
@@ -1030,11 +1026,7 @@
         for (var i = 0; i < admins.length; i++) {
             var adminId = String(admins[i] || '').replace(/\s/g, '');
 
-            if (
-                adminId &&
-                adminId !== '여기에_본인_회원번호' &&
-                adminId === String(linkedId)
-            ) {
+            if (adminId && adminId === String(linkedId)) {
                 return true;
             }
         }
@@ -1047,12 +1039,8 @@
             return;
         }
 
-        var active = db.timeBypassActive === true ||
-            Number(db.timeBypassUntil) > nowMs();
-
-        if (active) {
+        if (db.timeBypassActive) {
             db.timeBypassActive = false;
-            db.timeBypassUntil = 0;
             saveDb(db);
             say(
                 msg,
@@ -1063,7 +1051,6 @@
         }
 
         db.timeBypassActive = true;
-        db.timeBypassUntil = 0;
         saveDb(db);
 
         say(
@@ -1077,14 +1064,8 @@
     function claimSlot(db, msg, slot) {
         var now = nowMs();
         var hm = kstHourMinute(now);
-        var bypassActive = db.timeBypassActive === true ||
-            Number(db.timeBypassUntil) > now;
 
-        if (!bypassActive && db.timeBypassUntil) {
-            db.timeBypassUntil = 0;
-        }
-
-        if (!bypassActive && (
+        if (!db.timeBypassActive && (
             hm.hour !== slot.hour ||
             hm.minute !== slot.minute
         )) {
@@ -1318,11 +1299,9 @@
                 return;
             }
 
-            var bypassActive = db.timeBypassActive === true ||
-                Number(db.timeBypassUntil) > nowMs();
             var admin = isTimeBypassAdmin(db, msg);
 
-            if (bypassActive && !admin) {
+            if (db.timeBypassActive && !admin) {
                 return;
             }
 
