@@ -1,10 +1,77 @@
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+
+    function difficultyLabel(difficulty) {
+        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
+        if (difficulty === 'hard') return '어려움 (+20 EXP)';
+        return '보통 (+10 EXP)';
+    }
+
+    function normalizeDifficulty(value) {
+        var v = String(value || '').trim();
+        if (v === '쉬움' || v === 'easy') return 'easy';
+        if (v === '어려움' || v === 'hard') return 'hard';
+        return 'normal';
+    }
+
+    function quizReward(difficulty) {
+        if (difficulty === 'easy') return 5;
+        if (difficulty === 'hard') return 20;
+        return 10;
+    }
+
+    function handleSongQuiz(db, msg, mode, difficulty) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        mode = mode || 'song';
+        difficulty = normalizeDifficulty(difficulty);
+        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
+        var room = quizRoomKey(msg);
+        if (db.songQuizRooms[room]) {
+            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
+            return;
+        }
+
+        var quiz = { mode: mode, hintStage: 0, startedAt: nowMs() };
+
+        if (mode === 'member') {
+            if (!MEMBERS || MEMBERS.length === 0) {
+                say(msg, '멤버 목록이 비어 있어요.');
+                return;
+            }
+            var mi = Math.floor(Math.random() * MEMBERS.length);
+            quiz.kind = 'member';
+            quiz.memberIndex = mi;
+            quiz.shuffled = shuffleString(MEMBERS[mi].replace(/\s+/g, ''));
+        } else {
+            if (!SONGS || SONGS.length === 0) {
+                say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
+                return;
+            }
+            var song = pick(SONGS);
+            quiz.kind = 'song';
             quiz.songIndex = SONGS.indexOf(song);
             if (mode === 'chosung') quiz.mode = 'chosung';
         }
 
+        quiz.difficulty = difficulty;
         db.songQuizRooms[room] = quiz;
         saveDb(db);
-        say(msg, getQuizQuestionFromQuiz(quiz));
+        say(msg, getQuizQuestionFromQuiz(quiz) + '\n난이도: ' + difficultyLabel(difficulty));
     }
 
     function getQuizQuestionFromQuiz(quiz) {
@@ -144,15 +211,25 @@
             if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
             if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
-            addExp(db.users[userId], 10);
+            addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
             saveDb(db);
             var ans = getQuizAnswerFromQuiz(quiz);
             say(msg,
                 '정답입니다!\n' + ans + '\n' +
-                '+10 EXP 적립!\n다음 퀴즈: !노래퀴즈 / !멤버퀴즈 / !초성퀴즈'
+                '+' + quizReward(quiz.difficulty || 'normal') + ' EXP 적립!\n다음 퀴즈: !노래퀴즈 / !멤버퀴즈 / !초성퀴즈'
             );
         } else {
+            if (!Array.isArray(user.quizWrong)) user.quizWrong = [];
+            var wrongEntry = {
+                q: getQuizQuestionFromQuiz(quiz).split('\n')[1] || '',
+                yours: String(answer || ''),
+                correct: getQuizAnswerFromQuiz(quiz),
+                at: nowMs()
+            };
+            user.quizWrong.push(wrongEntry);
+            if (user.quizWrong.length > 20) user.quizWrong = user.quizWrong.slice(-20);
+            saveDb(db);
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
         }
         return true;
@@ -302,80 +379,3 @@
         for (var i = 0; i < MEMBERS.length; i++) {
             var flat = MEMBERS[i]
                 .replace(/\s/g, '')
-                .toLowerCase();
-
-            if (flat === raw) {
-                exact = MEMBERS[i];
-            } else if (flat.indexOf(raw) >= 0) {
-                partial.push(MEMBERS[i]);
-            }
-        }
-
-        if (exact) return exact;
-        if (partial.length === 1) return partial[0];
-
-        return null;
-    }
-
-    function parseDateInput(text) {
-        var raw = String(text || '').replace(/\s/g, '');
-
-        var m = raw.match(
-            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
-        );
-
-        if (!m) return null;
-
-        var year = Number(m[1]);
-        var month = Number(m[2]);
-        var day = Number(m[3]);
-
-        if (month < 1 || month > 12 || day < 1 || day > 31) {
-            return null;
-        }
-
-        var probe = new Date(Date.UTC(year, month - 1, day));
-
-        if (
-            probe.getUTCFullYear() !== year ||
-            probe.getUTCMonth() + 1 !== month ||
-            probe.getUTCDate() !== day
-        ) {
-            return null;
-        }
-
-        return year + '-' + pad2(month) + '-' + pad2(day);
-    }
-
-    function pick(list) {
-        return list[Math.floor(Math.random() * list.length)];
-    }
-
-    function makeMemberId(db) {
-        for (var attempt = 0; attempt < 300; attempt++) {
-            var id = String(
-                100000 + Math.floor(Math.random() * 900000)
-            );
-
-            if (!db.users[id]) return id;
-        }
-
-        var seq = 100000;
-
-        while (db.users[String(seq)]) {
-            seq++;
-        }
-
-        return String(seq);
-    }
-
-    // =========================================================
-    // DATABASE
-    // =========================================================
-
-    function emptyDb() {
-        return {
-            version: 5,
-            users: {},
-            links: {},
-            songQuizRooms: {},

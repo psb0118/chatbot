@@ -10,6 +10,7 @@
         EXP_PER_MESSAGE: 2,
         MESSAGE_COOLDOWN_MS: 1000,
         TIMETABLE_EXP: 100,
+        EASTER_EGGS: true,
 
         // !무력화 명령어를 사용할 수 있는 관리자 회원번호
         // !정보 명령어로 본인 회원번호를 확인한 뒤 아래 배열에 문자열로 입력하세요.
@@ -33,6 +34,45 @@
         '이나경',
         '백지헌'
     ];
+
+    // =========================================================
+    // BIRTHDAYS (월/일)
+    // =========================================================
+
+    var BIRTHDAYS = [
+        { name: '이새롬', month: 1, day: 7 },
+        { name: '송하영', month: 9, day: 29 },
+        { name: '장규리', month: 12, day: 27 },
+        { name: '박지원', month: 3, day: 20 },
+        { name: '노지선', month: 11, day: 23 },
+        { name: '이서연', month: 1, day: 22 },
+        { name: '이채영', month: 5, day: 14 },
+        { name: '이나경', month: 6, day: 1 },
+        { name: '백지헌', month: 4, day: 17 }
+    ];
+
+    // =========================================================
+    // HISTORY (월/일 → 사건)
+    // =========================================================
+
+    var HISTORY = [
+        { month: 11, day: 30, text: '유리구두 발매일 (2017)' },
+        { month: 1, day: 24, text: 'fromis_9 데뷔 (To. Heart, 2018)' },
+        { month: 10, day: 10, text: 'LOVE BOMB 발매 (From.9, 2018)' },
+        { month: 4, day: 1, text: 'fromis_9 일본 데뷔 (2026)' }
+    ];
+
+    var POSITIONS = {
+        '이새롬': '팀장, 리드댄서, 보컬, 래퍼, 비주얼',
+        '송하영': '부리더, 리드보컬, 메인댄서',
+        '장규리': '리드보컬',
+        '박지원': '메인보컬',
+        '노지선': '리드댄서, 서브보컬',
+        '이서연': '메인래퍼, 보컬',
+        '이채영': '메인댄서, 리드래퍼, 서브보컬',
+        '이나경': '리드댄서, 서브보컬, 비주얼',
+        '백지헌': '서브보컬, 막내'
+    };
 
     // =========================================================
     // SONGS
@@ -153,7 +193,13 @@
         '· !관리자 / !관리자확인 — 관리자 여부 확인',
         '· !시간확인 — 현재 KST 시간 확인',
         '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
-        '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)'
+        '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
+        '· !최애순위 — 최애 멤버 순위',
+        '· !프로필 멤버 — 멤버 프로필·생일·포지션',
+        '· !오늘의역사 — 오늘의 fromis_9 역사',
+        '· !오답노트 — 틀린 퀴즈 복습',
+        '· !방통계 — 방/전체 통계',
+        '· !데이터정보 — 데이터 현황'
     ];
 
     // =========================================================
@@ -333,49 +379,3 @@
             arr[j] = tmp;
         }
         return arr.join('');
-    }
-
-    function chosungOf(text) {
-        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
-        var out = '';
-        for (var i = 0; i < (text || '').length; i++) {
-            var c = text.charCodeAt(i);
-            if (c >= 0xAC00 && c <= 0xD7A3) {
-                var idx = Math.floor((c - 0xAC00) / 588);
-                out += initials[idx] || '';
-            } else {
-                out += text.charAt(i);
-            }
-        }
-        return out;
-    }
-
-    function handleSongQuiz(db, msg, mode) {
-        var user = needUser(db, msg);
-        if (!user) return;
-        mode = mode || 'song';
-        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
-        var room = quizRoomKey(msg);
-        if (db.songQuizRooms[room]) {
-            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
-            return;
-        }
-
-        var quiz = { mode: mode, hintStage: 0, startedAt: nowMs() };
-
-        if (mode === 'member') {
-            if (!MEMBERS || MEMBERS.length === 0) {
-                say(msg, '멤버 목록이 비어 있어요.');
-                return;
-            }
-            var mi = Math.floor(Math.random() * MEMBERS.length);
-            quiz.kind = 'member';
-            quiz.memberIndex = mi;
-            quiz.shuffled = shuffleString(MEMBERS[mi].replace(/\s+/g, ''));
-        } else {
-            if (!SONGS || SONGS.length === 0) {
-                say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.');
-                return;
-            }
-            var song = pick(SONGS);
-            quiz.kind = 'song';

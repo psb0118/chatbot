@@ -1,9 +1,88 @@
+                .toLowerCase();
+
+            if (flat === raw) {
+                exact = MEMBERS[i];
+            } else if (flat.indexOf(raw) >= 0) {
+                partial.push(MEMBERS[i]);
+            }
+        }
+
+        if (exact) return exact;
+        if (partial.length === 1) return partial[0];
+
+        return null;
+    }
+
+    function parseDateInput(text) {
+        var raw = String(text || '').replace(/\s/g, '');
+
+        var m = raw.match(
+            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
+        );
+
+        if (!m) return null;
+
+        var year = Number(m[1]);
+        var month = Number(m[2]);
+        var day = Number(m[3]);
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+
+        var probe = new Date(Date.UTC(year, month - 1, day));
+
+        if (
+            probe.getUTCFullYear() !== year ||
+            probe.getUTCMonth() + 1 !== month ||
+            probe.getUTCDate() !== day
+        ) {
+            return null;
+        }
+
+        return year + '-' + pad2(month) + '-' + pad2(day);
+    }
+
+    function pick(list) {
+        return list[Math.floor(Math.random() * list.length)];
+    }
+
+    function makeMemberId(db) {
+        for (var attempt = 0; attempt < 300; attempt++) {
+            var id = String(
+                100000 + Math.floor(Math.random() * 900000)
+            );
+
+            if (!db.users[id]) return id;
+        }
+
+        var seq = 100000;
+
+        while (db.users[String(seq)]) {
+            seq++;
+        }
+
+        return String(seq);
+    }
+
+    // =========================================================
+    // DATABASE
+    // =========================================================
+
+    function emptyDb() {
+        return {
+            version: 5,
+            users: {},
+            links: {},
+            songQuizRooms: {},
             songQuizScores: {},
             memberQuizScores: {},
             chosungQuizScores: {},
             joinLog: {},
             unmatchedJoinLeave: [],
             roomExp: {},
+            birthdayAnnouncedDate: '',
+            timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
             timeBypassActive: false
@@ -94,6 +173,18 @@
             ? raw.roomExp
             : {};
 
+        db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
+            ? raw.birthdayAnnouncedDate : '';
+
+        if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
+            db.timetableReminded = {
+                date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
+                slot: typeof raw.timetableReminded.slot === 'number' ? raw.timetableReminded.slot : -1
+            };
+        } else {
+            db.timetableReminded = { date: '', slot: -1 };
+        }
+
         db.backup = (raw.backup && typeof raw.backup === 'object')
             ? raw.backup
             : null;
@@ -147,7 +238,14 @@
             return null;
         }
 
-        return db.users[id];
+        var u = db.users[id];
+        if (typeof u.streakDays !== 'number') u.streakDays = 0;
+        if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
+        if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
+        if (typeof u.expDate !== 'string') u.expDate = '';
+        if (typeof u.expToday !== 'number') u.expToday = 0;
+
+        return u;
     }
 
     function needUser(db, msg) {
@@ -212,6 +310,17 @@
             db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
         }
 
+        var today = kstDay(now);
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }
+
         user.lastMessageAt = now;
         addExp(user, CONFIG.EXP_PER_MESSAGE);
         if (cap > 0) {
@@ -255,7 +364,10 @@
             since: '',
             totalExp: 0,
             lastMessageAt: 0,
-            timeSlots: {}
+            timeSlots: {},
+            streakDays: 0,
+            lastStreakDate: '',
+            quizWrong: []
         };
 
         db.links[identity] = id;
@@ -267,115 +379,3 @@
             '🎉 회원가입 완료 🍀\n👤 이름 : ' + name +
             '\n🆔 회원번호 : ' + id
         );
-    }
-
-    // =========================================================
-    // LINK
-    // =========================================================
-
-    function handleLink(db, msg, args) {
-        var code = String(args[0] || '')
-            .replace(/[^0-9]/g, '');
-
-        if (!code) {
-            say(msg, '사용법: !연동 회원번호');
-            return;
-        }
-
-        var user = db.users[code];
-
-        if (!user) {
-            say(msg, '해당 회원번호를 찾을 수 없어요.');
-            return;
-        }
-
-        var identity = identityOf(msg);
-        var linked = db.links[identity];
-
-        if (linked && linked !== code && db.users[linked]) {
-            say(msg, '이미 다른 회원번호로 연결되어 있어요.');
-            return;
-        }
-
-        db.links[identity] = code;
-
-        saveDb(db);
-
-        say(
-            msg,
-            '🔗 연동 완료 🍀\n👤 이름 : ' + user.name +
-            '\n🆔 회원번호 : ' + code
-        );
-    }
-
-    // =========================================================
-    // INFO
-    // =========================================================
-
-    function handleInfo(db, msg) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        var id = db.links[identityOf(msg)];
-
-        say(
-            msg,
-            '👤 내 정보\n' +
-            '👤 이름 : ' + user.name +
-            '\n🆔 회원번호 : ' + id +
-            '\n💖 최애 : ' + (user.fav || '없음') +
-            '\n🗓️ 입덕 : ' + (user.since || '없음') +
-            '\n📈 레벨 : Lv.' + levelForExp(user.totalExp) +
-            '\n📈 EXP : ' + user.totalExp +
-            '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
-            '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
-        );
-    }
-
-    // =========================================================
-    // FAVORITE
-    // =========================================================
-
-    function handleFav(db, msg) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        say(
-            msg,
-            user.fav
-                ? '💖 내 최애 : ' + user.fav
-                : '아직 최애를 등록하지 않았어요.\n!최애등록 멤버'
-        );
-    }
-
-    function handleSetFav(db, msg, args) {
-        var user = needUser(db, msg);
-
-        if (!user) return;
-
-        var text = args.join(' ');
-        var member = matchMember(text);
-
-        if (!member) {
-            say(
-                msg,
-                '멤버를 찾을 수 없어요.\n' +
-                MEMBERS.join(', ')
-            );
-            return;
-        }
-
-        user.fav = member;
-
-        saveDb(db);
-
-        say(msg, '😍 최애를 ' + member + ' 님으로 등록했어요!');
-    }
-
-    // =========================================================
-    // DEBUT DATE
-    // =========================================================
-
-    function handleSince(db, msg) {

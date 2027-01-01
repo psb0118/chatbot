@@ -32,6 +32,7 @@
 4. `chunks/flover-bot.part3.js`
 5. `chunks/flover-bot.part4.js`
 6. `chunks/flover-bot.part5.js`
+7. `chunks/flover-bot.part6.js`
 
 각 조각은 브라우저에서 열어 "모두 선택 → 복사" 한 뒤 편집 화면에 붙여 넣고, 커서를 맨 끝으로 이동한 다음 다음 조각을 붙입니다. 4개를 다 붙인 뒤 "저장하고 컴파일"을 누릅니다.
 

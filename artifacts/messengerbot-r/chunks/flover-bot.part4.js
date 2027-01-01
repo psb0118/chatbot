@@ -1,3 +1,121 @@
+    function looksLikeJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return false;
+        // 문장 끝이어야 하고, '님이'와 동사 꼬리가 있어야 합니다.
+        if (!/님이\s*.+[다요。.]$/.test(t)) return false;
+        var keywords = ['들어', '나갔', '입장', '퇴장', '참여', '초대', '강퇴', '추방'];
+        for (var i = 0; i < keywords.length; i++) {
+            if (t.indexOf(keywords[i]) >= 0) return true;
+        }
+        return false;
+    }
+
+    function recordUnmatchedJoinLeave(db, text) {
+        if (!db.unmatchedJoinLeave || !Array.isArray(db.unmatchedJoinLeave))
+            db.unmatchedJoinLeave = [];
+        if (db.unmatchedJoinLeave.indexOf(text) >= 0) return;
+        db.unmatchedJoinLeave.push(text);
+        if (db.unmatchedJoinLeave.length > 50) {
+            db.unmatchedJoinLeave = db.unmatchedJoinLeave.slice(-50);
+        }
+    }
+
+
+    function handleJoinLeave(db, msg, names, kind) {
+        if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
+        var room = quizRoomKey(msg);
+        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
+            db.joinLog[room] = {};
+        var roomLog = db.joinLog[room];
+
+        for (var i = 0; i < names.length; i++) {
+            var name = names[i];
+
+            if (!roomLog[name]) roomLog[name] = { joins: 0, leaves: 0 };
+            var rec = roomLog[name];
+
+            if (kind === 'join') {
+                rec.joins = (rec.joins || 0) + 1;
+
+                var welcome = rec.joins === 1
+                    ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
+                    : '';
+
+                say(
+                    msg,
+                    '👋 ' + name + '님이 들어왔습니다 ' +
+                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
+                    welcome
+                );
+            } else {
+                rec.leaves = (rec.leaves || 0) + 1;
+
+                say(
+                    msg,
+                    '👋 ' + name + '님이 나갔습니다 ' +
+                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                );
+            }
+        }
+    }
+
+    function handleJoinLeaveStats(db, msg, scope) {
+        var room = quizRoomKey(msg);
+        var rooms = [];
+        if (scope === '방' || scope === 'room') {
+            rooms = [room];
+        } else {
+            for (var r in db.joinLog || {}) {
+                if (db.joinLog.hasOwnProperty(r)) rooms.push(r);
+            }
+        }
+
+        // 이름별로 집계합니다.
+        var agg = {};
+        for (var ri = 0; ri < rooms.length; ri++) {
+            var rlog = (db.joinLog || {})[rooms[ri]];
+            if (!rlog || typeof rlog !== 'object') continue;
+            for (var n in rlog) {
+                if (!rlog.hasOwnProperty(n)) continue;
+                var rec = rlog[n];
+                if (!agg[n]) agg[n] = { joins: 0, leaves: 0 };
+                agg[n].joins += (rec.joins || 0);
+                agg[n].leaves += (rec.leaves || 0);
+            }
+        }
+
+        var names = [];
+        for (var nk in agg) {
+            if (agg.hasOwnProperty(nk)) names.push(nk);
+        }
+
+        if (names.length === 0) {
+            say(msg, '아직 입장/퇴장 기록이 없어요.');
+            return;
+        }
+
+        names.sort(function (a, b) {
+            var ta = (agg[a].joins || 0) + (agg[a].leaves || 0);
+            var tb = (agg[b].joins || 0) + (agg[b].leaves || 0);
+            if (tb !== ta) return tb - ta;
+            return a < b ? -1 : (a > b ? 1 : 0);
+        });
+
+        var title = (scope === '방' || scope === 'room')
+            ? '[ 입장 / 퇴장 기록 (이 방) ]'
+            : '[ 입장 / 퇴장 기록 (전체) ]';
+        var lines = [title];
+
+        for (var i = 0; i < names.length && i < 20; i++) {
+            var r = agg[names[i]];
+            lines.push(
+                (i + 1) + '위. ' + names[i] +
+                ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
+            );
+        }
+
+        say(msg, lines.join('\n'));
+    }
 
     function handleUnmatchedJoinLeave(db, msg) {
         var list = db.unmatchedJoinLeave || [];
@@ -111,271 +229,153 @@
             pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
     }
 
-    function levelLines(id, user) {
-        var exp = Math.max(0, user.totalExp || 0);
-        var level = levelForExp(exp);
-        var next = expForLevel(level + 1);
-
-        return [
-            '🎚️ 레벨 조회 · ' + id,
-            '👤 이름 : ' + user.name,
-            '📈 Lv.' + level + ' · ' + exp + ' EXP',
-            '⬆️ 다음 레벨까지 ' + Math.max(0, next - exp) + ' EXP'
-        ];
+    function handleFavRanking(db, msg) {
+        var counts = {};
+        for (var id in db.users) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            var u = db.users[id];
+            if (!u || !u.fav) continue;
+            counts[u.fav] = (counts[u.fav] || 0) + 1;
+        }
+        var names = [];
+        for (var n in counts) {
+            if (counts.hasOwnProperty(n)) names.push(n);
+        }
+        if (names.length === 0) {
+            say(msg, '아직 최애를 등록한 회원이 없어요.');
+            return;
+        }
+        names.sort(function (a, b) {
+            if (counts[b] !== counts[a]) return counts[b] - counts[a];
+            return a < b ? -1 : (a > b ? 1 : 0);
+        });
+        var lines = ['[ 최애 순위 ]'];
+        for (var i = 0; i < names.length && i < 10; i++) {
+            lines.push((i + 1) + '위. ' + names[i] + ' — ' + counts[names[i]] + '명');
+        }
+        say(msg, lines.join('\n'));
     }
 
-    function handleLevel(db, msg, args) {
-        var given = String(args[0] || '');
-        var code = given.replace(/[^0-9]/g, '');
-
-        if (given && !code) {
-            say(msg, '회원번호는 숫자로 입력해 주세요.');
-            return;
+    function handleRoomStats(db, msg) {
+        var room = quizRoomKey(msg);
+        var totalExp = 0;
+        var userCount = 0;
+        for (var id in db.users) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            totalExp += (db.users[id].totalExp || 0);
+            userCount++;
         }
-
-        if (!code) {
-            var mine = currentUser(db, msg);
-
-            if (!mine) {
-                say(msg, '사용법: !레벨 회원번호');
-                return;
+        var joinCount = 0;
+        var leaveCount = 0;
+        var log = db.joinLog || {};
+        for (var r in log) {
+            if (!log.hasOwnProperty(r)) continue;
+            var rlog = log[r];
+            for (var n in rlog) {
+                if (!rlog.hasOwnProperty(n)) continue;
+                joinCount += (rlog[n].joins || 0);
+                leaveCount += (rlog[n].leaves || 0);
             }
-
-            var myId = db.links[identityOf(msg)];
-
-            say(msg, levelLines(myId, mine).join('\n'));
-            return;
         }
-
-        var user = db.users[code];
-
-        if (!user) {
-            say(msg, '회원번호를 찾을 수 없어요.');
-            return;
+        var favCounts = {};
+        for (var id2 in db.users) {
+            if (!db.users.hasOwnProperty(id2)) continue;
+            var u2 = db.users[id2];
+            if (u2 && u2.fav) favCounts[u2.fav] = (favCounts[u2.fav] || 0) + 1;
         }
-
-        say(msg, levelLines(code, user).join('\n'));
+        var topFav = '';
+        var topFavCount = 0;
+        for (var f in favCounts) {
+            if (favCounts[f] > topFavCount) { topFav = f; topFavCount = favCounts[f]; }
+        }
+        var lines = ['[ 방/전체 통계 ]'];
+        lines.push('회원 수: ' + userCount);
+        lines.push('총 EXP: ' + totalExp);
+        lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
+        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
+        say(msg, lines.join('\n'));
     }
 
-    // =========================================================
-    // USAGE
-    // =========================================================
-
-    function usageText() {
-        var lines = [
-            '[ FLOVER BOT 사용법 ]',
-            '',
-            '!가입 — 회원가입',
-            '!연동 회원번호 — 계정 연동',
-            '!정보 — 내 정보',
-            '!최애 — 내 최애',
-            '!최애등록 멤버 — 최애 등록',
-            '!입덕 — 입덕일 확인',
-            '!입덕등록 날짜 — 입덕일 등록',
-            '!이름변경 이름 — 이름 변경',
-            '!추천곡 — 랜덤 추천곡',
-            '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
-            '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
-            '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
-            '!멤버퀴즈 — 멤버 이름 맞히기',
-            '!초성퀴즈 — 노래 제목 초성 맞히기',
-            '!힌트 — 진행 중인 퀴즈 힌트',
-            '!포기 — 퀴즈 정답 공개 및 종료',
-            '!퀴즈순위 — 노래 퀴즈 순위',
-            '!멤버퀴즈순위 — 멤버 퀴즈 순위',
-            '!초성퀴즈순위 — 초성 퀴즈 순위',
-            '!레벨 — 내 레벨 확인',
-            '!레벨 회원번호 — 다른 회원 레벨 확인',
-            '!시공표 — 시공표 목록',
-            '!입퇴장 — 입장/퇴장 기록 (전체)',
-            '!입퇴장 방 — 이 방의 입장/퇴장 기록',
-            '!무력화 — 관리자 전용, 비관리자 명령어 및 시공표 정지/해제',
-            '!사용법 — 명령어 확인',
-            '',
-            '[ 추가 명령어 ]'
-        ];
-
-        for (var i = 0; i < EXTRA_COMMANDS.length; i++) {
-            lines.push(EXTRA_COMMANDS[i]);
-        }
-
-        return lines.join('\n');
-    }
-
-    // =========================================================
-    // MESSAGE HANDLER
-    // =========================================================
-
-    function handleMessage(msg) {
-        if (!msg || typeof msg.content !== 'string') {
+    function handleQuizWrongNotes(db, msg) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        var list = user.quizWrong || [];
+        if (list.length === 0) {
+            say(msg, '오답 노트가 비어 있어요.');
             return;
         }
+        var lines = ['[ 오답 노트 ]'];
+        for (var i = 0; i < list.length && i < 10; i++) {
+            var e = list[i];
+            lines.push((i + 1) + '. 정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
+        }
+        say(msg, lines.join('\n'));
+    }
 
-        var text = msg.content.replace(/^\s+|\s+$/g, '');
-
-        if (!text) return;
-
-        var db = loadDb();
-        var command = '';
-
-        try {
-
-            // 입장/퇴장 시스템 메시지 감지 (가입 여부와 무관하게 동작)
-            var jl = parseJoinLeave(text);
-
-            if (jl) {
-                handleJoinLeave(db, msg, jl.names, jl.kind);
-                saveDb(db);
-                return;
+    function handleTodayHistory(msg) {
+        var now = nowMs();
+        var d = new Date(now + 9 * 3600000);
+        var m = d.getUTCMonth() + 1;
+        var day = d.getUTCDate();
+        var lines = ['[ 오늘의 fromis_9 역사 ]'];
+        var found = false;
+        for (var i = 0; i < HISTORY.length; i++) {
+            if (HISTORY[i].month === m && HISTORY[i].day === day) {
+                lines.push('· ' + HISTORY[i].text);
+                found = true;
             }
+        }
+        if (!found) lines.push('오늘은 특별한 기록이 없어요.');
+        say(msg, lines.join('\n'));
+    }
 
-            // 집계되지 않은 입장/퇴장 형태 후보를 수집합니다.
-            if (looksLikeJoinLeave(text)) {
-                recordUnmatchedJoinLeave(db, text);
-                saveDb(db);
+    function handleProfile(db, msg, args) {
+        var name = args.join(' ').trim();
+        var member = matchMember(name);
+        if (!member && name) member = null;
+        if (!member) {
+            // 이름을 못 찾으면 인자 그대로 시도
+            for (var i = 0; i < MEMBERS.length; i++) {
+                if (MEMBERS[i].indexOf(name) >= 0) { member = MEMBERS[i]; break; }
             }
+        }
+        if (!member) {
+            say(msg, '멤버를 찾을 수 없어요.\n' + MEMBERS.join(', '));
+            return;
+        }
+        var bd = null;
+        for (var b = 0; b < BIRTHDAYS.length; b++) {
+            if (BIRTHDAYS[b].name === member) { bd = BIRTHDAYS[b]; break; }
+        }
+        var lines = ['[ ' + member + ' 프로필 ]'];
+        if (bd) lines.push('🎂 생일: ' + bd.month + '월 ' + bd.day + '일');
+        lines.push('🎤 포지션: ' + (POSITIONS[member] || '정보 없음'));
+        say(msg, lines.join('\n'));
+    }
 
-            var admin = isTimeBypassAdmin(db, msg);
-
-            if (db.timeBypassActive && !admin) {
-                return;
+    function announceBirthdays(db, msg) {
+        var today = kstDay(nowMs());
+        if (db.birthdayAnnouncedDate === today) return;
+        var d = new Date(nowMs() + 9 * 3600000);
+        var m = d.getUTCMonth() + 1;
+        var day = d.getUTCDate();
+        var names = [];
+        for (var i = 0; i < BIRTHDAYS.length; i++) {
+            if (BIRTHDAYS[i].month === m && BIRTHDAYS[i].day === day) {
+                names.push(BIRTHDAYS[i].name);
             }
+        }
+        if (names.length === 0) {
+            db.birthdayAnnouncedDate = today;
+            return;
+        }
+        db.birthdayAnnouncedDate = today;
+        say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
+    }
 
-            var signupMatch = text.match(/^[!！]\s*(가입|회원가입)\s*$/);
-            var registeredUser = currentUser(db, msg);
-
-            if (!registeredUser && !signupMatch) {
-                return;
-            }
-
-            recordActivity(db, msg);
-
-            var slot = findSlot(text);
-
-            if (slot) {
-                claimSlot(db, msg, slot);
-                return;
-            }
-
-            if (
-                text.indexOf('!') !== 0 &&
-                text.indexOf('！') !== 0
-            ) {
-                handleSongQuizAnswer(db, msg, text);
-                return;
-            }
-
-            var body = text.replace(/^[!！]\s*/, '');
-
-            if (!body) return;
-
-            var parts = body.split(/\s+/);
-
-            command = parts[0];
-
-            var args = parts.slice(1);
-
-            switch (command) {
-                case '가입':
-                case '회원가입':
-                    handleSignUp(db, msg);
-                    break;
-
-                case '연동':
-                    handleLink(db, msg, args);
-                    break;
-
-                case '정보':
-                case '내정보':
-                    handleInfo(db, msg);
-                    break;
-
-                case '최애':
-                    handleFav(db, msg);
-                    break;
-
-                case '최애등록':
-                    handleSetFav(db, msg, args);
-                    break;
-
-                case '입덕':
-                    handleSince(db, msg);
-                    break;
-
-                case '입덕등록':
-                    handleSetSince(db, msg, args);
-                    break;
-
-                case '이름변경':
-                    handleRename(db, msg, args);
-                    break;
-
-                case '추천곡':
-                    handleRecommend(db, msg);
-                    break;
-
-                case '노래퀴즈':
-                case '퀴즈':
-                    handleSongQuiz(db, msg, 'song');
-                    break;
-
-                case '앨범퀴즈':
-                    handleSongQuiz(db, msg, 'album');
-                    break;
-
-                case '연도퀴즈':
-                    handleSongQuiz(db, msg, 'year');
-                    break;
-
-                case '멤버퀴즈':
-                    handleSongQuiz(db, msg, 'member');
-                    break;
-
-                case '초성퀴즈':
-                    handleSongQuiz(db, msg, 'chosung');
-                    break;
-
-                case '멤버퀴즈순위':
-                    handleMemberQuizRanking(db, msg);
-                    break;
-
-                case '초성퀴즈순위':
-                    handleChosungQuizRanking(db, msg);
-                    break;
-
-                case '힌트':
-                    handleSongQuizHint(db, msg);
-                    break;
-
-                case '포기':
-                    handleSongQuizGiveUp(db, msg);
-                    break;
-
-                case '퀴즈순위':
-                    handleSongQuizRanking(db, msg);
-                    break;
-
-                case '레벨':
-                    handleLevel(db, msg, args);
-                    break;
-
-                case '관리자':
-                case '관리자확인':
-                    handleAdminCheck(db, msg);
-                    break;
-
-                case '시공표':
-                    handleTimetable(msg);
-                    break;
-
-                case '시간확인':
-                    handleTimeCheck(msg);
-                    break;
-
-                case '입퇴장':
-                    handleJoinLeaveStats(db, msg, args[0]);
-                    break;
-
-                case '입퇴장미집계':
-                    handleUnmatchedJoinLeave(db, msg);
-                    break;
+    function checkTimetableReminder(db, msg) {
+        var now = nowMs();
+        var hm = kstHourMinute(now);
+        var today = kstDay(now);
+        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
+            db.timetableReminded = { date: '', slot: -1 };
