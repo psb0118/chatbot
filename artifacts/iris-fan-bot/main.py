@@ -56,7 +56,6 @@ BIRTHDAYS = {
 # ---- 상수 ----
 SPAM_WINDOW_SEC = 10
 SPAM_MAX_MSG = 5
-HINT_LEVELS = [1, 2, 3]
 
 
 def kst_now():
@@ -65,10 +64,6 @@ def kst_now():
 
 def kst_day():
     return kst_now().date().isoformat()
-
-
-def kst_month():
-    return kst_now().strftime("%Y-%m")
 
 
 # ---- DB ----
@@ -81,22 +76,14 @@ def load_db():
             pass
     return {
         "users": {},
-        "links": {},
         "banned": {},
         "joinLog": {},
-        "roomExp": {},
         "messageCount": 0,
         "dailyQuizRooms": {},
         "dailyQuizScores": {},
         "wrongQuizRooms": {},
-        "wrongQuizScores": {},
-        "memberQuizScores": {},
-        "chosungQuizScores": {},
         "timetableReminded": {},
         "birthdayAnnouncedDate": None,
-        "lastMonthAnnounced": None,
-        "adminAlerts": [],
-        "badges": {},
         "quizWrong": {},
         "streakDays": {},
         "lastStreakDate": {},
@@ -164,7 +151,6 @@ def get_user(uid):
 def ensure_user(uid, name):
     if uid not in db.setdefault("users", {}):
         db["users"][uid] = {"name": name, "exp": 0, "level": 1}
-        db.setdefault("links", {})[uid] = uid
     else:
         if name:
             db["users"][uid]["name"] = name
@@ -193,22 +179,20 @@ def spam_blocked(uid):
 # ---- 출석 스트릭 ----
 def update_streak(uid):
     today = kst_day()
-    last = db.setdefault("lastStreakDate", {}).get(uid)
-    if last == today:
-        return db.setdefault("streakDays", {}).get(uid, 0)
-    if last is not None:
-        try:
-            prev = datetime.fromisoformat(last).date()
-            if (kst_now().date() - prev).days == 1:
-                db.setdefault("streakDays", {})[uid] = db.setdefault("streakDays", {}).get(uid, 0) + 1
-            else:
-                db.setdefault("streakDays", {})[uid] = 1
-        except Exception:
-            db.setdefault("streakDays", {})[uid] = 1
-    else:
-        db.setdefault("streakDays", {})[uid] = 1
-    db.setdefault("lastStreakDate", {})[uid] = today
-    return db["streakDays"][uid]
+    streaks = db.setdefault("streakDays", {})
+    last_dates = db.setdefault("lastStreakDate", {})
+    if last_dates.get(uid) == today:
+        return streaks.get(uid, 0)
+    try:
+        prev = datetime.fromisoformat(last_dates[uid]).date() if last_dates.get(uid) else None
+        if prev and (kst_now().date() - prev).days == 1:
+            streaks[uid] = streaks.get(uid, 0) + 1
+        else:
+            streaks[uid] = 1
+    except Exception:
+        streaks[uid] = 1
+    last_dates[uid] = today
+    return streaks[uid]
 
 
 # ---- 이벤트 ----
@@ -234,9 +218,6 @@ def on_message(chat: ChatContext):
 
         # 생일 자동 축하 (하루 1회)
         try_birthday_announce(chat)
-
-        # 월간 TOP3 뱃지 (월 변경 시)
-        try_monthly_top3()
 
         if text.startswith("!") or text.startswith("！"):
             handle_command(chat, text, uid)
@@ -363,20 +344,20 @@ def handle_quiz(chat, uid):
     chat.reply("힌트1: 글자 수 " + str(len(a)))
 
 
-def handle_song_quiz(chat):
-    q, a = random.choice(SONG_QUIZ)
+def _start_quiz(chat, bank, label):
+    q, a = random.choice(bank)
     room = safe_room_id(chat)
-    db.setdefault("wrongQuizRooms", {})[room] = {"q": q, "a": a, "type": "song"}
+    db.setdefault("wrongQuizRooms", {})[room] = {"q": q, "a": a}
     save_db(db)
-    chat.reply("[ 노래퀴즈 ] " + q)
+    chat.reply("[ %s ] %s" % (label, q))
+
+
+def handle_song_quiz(chat):
+    _start_quiz(chat, SONG_QUIZ, "노래퀴즈")
 
 
 def handle_chosung_quiz(chat):
-    q, a = random.choice(CHOSUNG_QUIZ)
-    room = safe_room_id(chat)
-    db.setdefault("wrongQuizRooms", {})[room] = {"q": q, "a": a, "type": "chosung"}
-    save_db(db)
-    chat.reply("[ 초성퀴즈 ] " + q)
+    _start_quiz(chat, CHOSUNG_QUIZ, "초성퀴즈")
 
 
 # ---- 일일퀴즈 ----
@@ -510,24 +491,6 @@ def try_birthday_announce(chat):
         pass
 
 
-# ---- 월간 TOP3 뱃지 ----
-def try_monthly_top3():
-    this_month = kst_month()
-    if db.get("lastMonthAnnounced") == this_month:
-        return
-    # 월이 바뀌었을 때 지난달 결과 발표 (간단히 현재 기준)
-    db["lastMonthAnnounced"] = this_month
-    users = db.get("users", {})
-    ranked = sorted(users.items(), key=lambda kv: kv[1].get("exp", 0), reverse=True)[:3]
-    for idx, (uid, u) in enumerate(ranked, start=1):
-        u.setdefault("badges", [])
-        badge = "TOP%d" % idx
-        if badge not in u["badges"]:
-            u["badges"].append(badge)
-    # 알림 저장
-    db.setdefault("adminAlerts", []).append("월간 TOP3 발표: " + ", ".join(u.get("name", uid) for uid, u in ranked))
-
-
 # ---- 백업 ----
 def handle_backup(chat):
     try:
@@ -576,16 +539,7 @@ def handle_kick(chat, target):
     try:
         import requests
 
-        endpoint = None
-        try:
-            endpoint = chat.api._endpoint if hasattr(chat.api, "_endpoint") else None
-        except Exception:
-            endpoint = None
-        if not endpoint:
-            try:
-                endpoint = chat.api.iris_endpoint if hasattr(chat.api, "iris_endpoint") else None
-            except Exception:
-                endpoint = None
+        endpoint = getattr(chat.api, "_endpoint", None) or getattr(chat.api, "iris_endpoint", None)
         if not endpoint:
             raise RuntimeError("endpoint 정보 없음")
         url = str(endpoint).rstrip("/") + "/room/%s/kick" % safe_room_id(chat)
