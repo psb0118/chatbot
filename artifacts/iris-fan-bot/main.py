@@ -10,6 +10,7 @@ import json
 import threading
 import random
 import math
+from datetime import datetime, timezone, timedelta
 
 try:
     from iris import Bot, ChatContext
@@ -29,6 +30,10 @@ QUIZ_QUESTIONS = [
 ]
 
 
+def kst_day():
+    return (datetime.now(timezone.utc) + timedelta(hours=9)).date().isoformat()
+
+
 def load_db():
     if os.path.exists(DB_PATH):
         try:
@@ -43,6 +48,9 @@ def load_db():
         "joinLog": {},
         "roomExp": {},
         "messageCount": 0,
+        "dailyQuizRooms": {},
+        "dailyQuizScores": {},
+        "wrongQuizRooms": {},
     }
 
 
@@ -80,6 +88,17 @@ def on_message(chat: ChatContext):
         if text.startswith("!") or text.startswith("！"):
             handle_command(chat, text)
         else:
+            room = str(chat.room.id)
+            dq = db.setdefault("dailyQuizRooms", {}).get(room)
+            if dq and dq.get("date") == kst_day():
+                if handle_daily_quiz_answer(chat, text, dq):
+                    save_db(db)
+                    return
+            wq = db.setdefault("wrongQuizRooms", {}).get(room)
+            if wq:
+                if handle_wrong_quiz_answer(chat, text, wq):
+                    save_db(db)
+                    return
             record_activity(chat)
 
         save_db(db)
@@ -101,6 +120,12 @@ def handle_command(chat, text):
         handle_level(chat)
     elif cmd in ("퀴즈", "노래퀴즈"):
         handle_quiz(chat)
+    elif cmd == "일일퀴즈":
+        handle_daily_quiz(chat)
+    elif cmd == "오답노트":
+        handle_wrong_notes(chat)
+    elif cmd == "오답퀴즈":
+        handle_wrong_quiz(chat)
     elif cmd == "강퇴" and args:
         handle_kick(chat, args[0])
     elif cmd == "밴해제" and args:
@@ -163,6 +188,72 @@ def handle_quiz(chat):
     chat.reply("[ 퀴즈 ] " + q + "\n답을 채팅으로 보내 주세요.")
     # 간단히 정답을 저장하지 않고 안내만 합니다.
     chat.reply("정답: " + a)
+
+
+def handle_daily_quiz(chat):
+    room = str(chat.room.id)
+    dq = db.setdefault("dailyQuizRooms", {}).get(room)
+    today = kst_day()
+    if not dq or dq.get("date") != today:
+        q, a = random.choice(QUIZ_QUESTIONS)
+        dq = {"date": today, "q": q, "a": a, "answered": []}
+        db["dailyQuizRooms"][room] = dq
+        save_db(db)
+    chat.reply("[ 일일퀴즈 ] " + dq["q"] + "\n오늘의 문제예요.")
+
+
+def handle_daily_quiz_answer(chat, text, dq):
+    uid = uid_of(chat)
+    if uid in (dq.get("answered") or []):
+        return False
+    ans = text.strip()
+    if ans == str(dq.get("a", "")).strip():
+        dq.setdefault("answered", []).append(uid)
+        db.setdefault("dailyQuizScores", {}).setdefault(uid, 0)
+        db["dailyQuizScores"][uid] += 10
+        chat.reply("정답! +10점")
+        return True
+    # 오답 노트에 저장
+    db.setdefault("quizWrong", {}).setdefault(uid, [])
+    db["quizWrong"][uid].append({"q": dq["q"], "a": dq["a"]})
+    chat.reply("오답. 정답은 " + str(dq["a"]))
+    return True
+
+
+def handle_wrong_notes(chat):
+    uid = uid_of(chat)
+    notes = db.setdefault("quizWrong", {}).get(uid, [])
+    if not notes:
+        chat.reply("오답 노트가 비어 있어요.")
+        return
+    lines = ["[ 오답 노트 ]"]
+    for n in notes[-10:]:
+        lines.append("· " + n["q"] + " → " + n["a"])
+    chat.reply("\n".join(lines))
+
+
+def handle_wrong_quiz(chat):
+    uid = uid_of(chat)
+    notes = db.setdefault("quizWrong", {}).get(uid, [])
+    if not notes:
+        chat.reply("복습할 문제가 없어요.")
+        return
+    entry = random.choice(notes)
+    room = str(chat.room.id)
+    db.setdefault("wrongQuizRooms", {})[room] = {"q": entry["q"], "a": entry["a"]}
+    save_db(db)
+    chat.reply("[ 오답퀴즈 ] " + entry["q"])
+
+
+def handle_wrong_quiz_answer(chat, text, wq):
+    if text.strip() == str(wq.get("a", "")).strip():
+        chat.reply("정답!")
+        room = str(chat.room.id)
+        if room in db.get("wrongQuizRooms", {}):
+            del db["wrongQuizRooms"][room]
+        return True
+    chat.reply("오답. 정답은 " + str(wq.get("a")))
+    return True
 
 
 def handle_kick(chat, target):
