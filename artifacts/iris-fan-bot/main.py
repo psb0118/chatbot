@@ -41,17 +41,43 @@ CHOSUNG_QUIZ = [
 ]
 
 # ---- 시공표 (칸당 하루 1회 +100 EXP) ----
-# (시, 분, 멤버)  -- 실제 시각으로 채워 넣으세요.
+# (시, 분, 코드)
 TIMETABLE = [
-    (9, 0, "멤버1"),
-    (12, 0, "멤버2"),
-    (18, 0, "멤버3"),
+    (1, 7, "새롬시"), (1, 22, "서연시"), (1, 24, "데뷔시"),
+    (2, 22, "222"), (3, 20, "지원시"), (3, 33, "333"),
+    (4, 17, "지헌시"), (4, 44, "444"), (5, 14, "채영시"),
+    (5, 55, "555"), (6, 1, "나경시"), (9, 29, "하영시"),
+    (11, 11, "1111"), (11, 23, "지선시"), (12, 27, "규리시"),
+    (0, 0, "0000"), (21, 0, "약속시"),
 ]
 
 # ---- 생일 (MM-DD -> 멤버) ----
 BIRTHDAYS = {
-    "01-01": "멤버1",
+    "01-07": "이새롬", "01-22": "이서연", "03-20": "박지원",
+    "04-17": "백지헌", "05-14": "이채영", "06-01": "이나경",
+    "09-29": "송하영", "11-23": "노지선", "12-27": "장규리",
 }
+
+# ---- 포지션 ----
+POSITIONS = {
+    '이새롬': '팀장, 리드댄서, 보컬, 래퍼, 비주얼',
+    '송하영': '부리더, 리드보컬, 메인댄서',
+    '장규리': '리드보컬',
+    '박지원': '메인보컬',
+    '노지선': '리드댄서, 서브보컬',
+    '이서연': '메인래퍼, 보컬',
+    '이채영': '메인댄서, 리드래퍼, 서브보컬',
+    '이나경': '리드댄서, 서브보컬, 비주얼',
+    '백지헌': '서브보컬, 막내',
+}
+
+# ---- 역사 (월/일 -> 사건) ----
+HISTORY = [
+    {"month": 11, "day": 30, "text": "유리구두 발매일 (2017)"},
+    {"month": 1, "day": 24, "text": "fromis_9 데뷔 (To. Heart, 2018)"},
+    {"month": 10, "day": 10, "text": "LOVE BOMB 발매 (From.9, 2018)"},
+    {"month": 4, "day": 1, "text": "fromis_9 일본 데뷔 (2026)"},
+]
 
 # ---- 상수 ----
 SPAM_WINDOW_SEC = 10
@@ -277,6 +303,12 @@ def handle_command(chat, text, uid):
         handle_chosung_quiz(chat)
     elif cmd == "시공표":
         handle_timetable(chat)
+    elif cmd == "프로필" and args:
+        handle_profile(chat, args[0])
+    elif cmd == "멤버":
+        handle_members(chat)
+    elif cmd == "역사":
+        handle_history(chat)
     elif cmd == "시간확인":
         handle_time_check(chat, uid)
     elif cmd == "출석":
@@ -502,6 +534,40 @@ def handle_backup(chat):
         chat.reply("백업 실패: " + str(e))
 
 
+# ---- 프로필/멤버/역사 ----
+def handle_profile(chat, name):
+    name = name.strip()
+    pos = POSITIONS.get(name)
+    bd = None
+    for k, v in BIRTHDAYS.items():
+        if v == name:
+            bd = k
+            break
+    if not pos and not bd:
+        chat.reply("알 수 없는 멤버예요: " + name)
+        return
+    lines = ["[ " + name + " ]"]
+    if pos:
+        lines.append("포지션: " + pos)
+    if bd:
+        lines.append("생일: " + bd)
+    chat.reply("\n".join(lines))
+
+
+def handle_members(chat):
+    chat.reply("fromis_9 멤버 9인:\n" + ", ".join(POSITIONS.keys()))
+
+
+def handle_history(chat):
+    now = kst_now()
+    m, d = now.month, now.day
+    found = [h for h in HISTORY if h["month"] == m and h["day"] == d]
+    if found:
+        chat.reply("[ 오늘의 역사 ]\n" + "\n".join(h["text"] for h in found))
+    else:
+        chat.reply("오늘의 역사가 없어요.")
+
+
 # ---- 도움말 ----
 def handle_help(chat):
     chat.reply(
@@ -517,6 +583,9 @@ def handle_help(chat):
         "!초성퀴즈 — 초성 퀴즈\n"
         "!시공표 — 시공표\n"
         "!시간확인 — 시공표 적중 확인\n"
+        "!프로필 <이름> — 멤버 프로필\n"
+        "!멤버 — 멤버 목록\n"
+        "!역사 — 오늘의 역사\n"
         "!출석 — 출석\n"
         "!백업 — 백업\n"
         "!강퇴 <번호> — 차단 + 강퇴 시도 (관리자)\n"

@@ -138,6 +138,21 @@ class SmokeTests(unittest.TestCase):
         main.handle_time_check(chat, "874728")
         self.assertTrue(any("적중" in r for r in chat.replies))
 
+    def test_profile(self):
+        chat = FakeChat(uid="874728")
+        main.handle_profile(chat, "박지원")
+        self.assertTrue(any("메인보컬" in r for r in chat.replies))
+
+    def test_members(self):
+        chat = FakeChat(uid="874728")
+        main.handle_members(chat)
+        self.assertTrue(any("fromis_9 멤버" in r for r in chat.replies))
+
+    def test_history(self):
+        chat = FakeChat(uid="874728")
+        main.handle_history(chat)
+        self.assertTrue(len(chat.replies) == 1)
+
 
 if __name__ == "__main__":
     unittest.main()
