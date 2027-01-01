@@ -2158,7 +2158,10 @@
         if (quiz.date !== today) { delete db.dailyQuizRooms[room]; return false; }
         var song = SONGS[quiz.songIndex];
         if (!song) return false;
-        if (!songAnswerMatches(answer, song)) return false;
+        if (!songAnswerMatches(answer, song)) {
+            say(msg, '정답이 아니에요. 다시 시도해 보세요.');
+            return true;
+        }
         var userId = db.links[identityOf(msg)];
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
