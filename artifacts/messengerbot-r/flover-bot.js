@@ -1125,73 +1125,49 @@
     // JOIN / LEAVE (입장 / 퇴장)
     // =========================================================
 
-    var JOIN_TRIGGERS = [
-        '들어왔', '나갔', '입장했', '퇴장했', '참여했',
-        '초대되었', '강퇴되었', '추방되었', '방을 나갔', '채팅방을 나갔'
-    ];
-    var LEAVE_TRIGGERS = [
-        '나갔', '퇴장했', '강퇴되었', '추방되었', '방을 나갔', '채팅방을 나갔'
-    ];
-
-    // 카카오톡이 보내는 시스템 알림의 정확한 문구만 인정합니다.
-    var JOIN_VERBS = [
-        '들어왔습니다', '들어왔어요',
-        '입장했습니다', '입장했어요',
-        '참여했습니다', '참여했어요',
-        '초대되었습니다', '초대되었어요',
-        '방에 들어왔습니다', '방에 들어왔어요'
-    ];
-    var LEAVE_VERBS = [
-        '나갔습니다', '나갔어요',
-        '퇴장했습니다', '퇴장했어요',
-        '강퇴되었습니다', '강퇴되었어요',
-        '추방되었습니다', '추방되었어요',
-        '방을 나갔습니다', '방을 나갔어요',
-        '채팅방을 나갔습니다', '채팅방을 나갔어요'
-    ];
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
+        { v: '추방되었습니다', kind: 'leave' },
+        { v: '참여했습니다', kind: 'join' },
+        { v: '입장했습니다', kind: 'join' },
+        { v: '퇴장했습니다', kind: 'leave' },
+        { v: '들어왔습니다', kind: 'join' },
+        { v: '나갔습니다', kind: 'leave' }
+    ].sort(function (a, b) { return b.v.length - a.v.length; });
 
     function parseJoinLeave(text) {
         var t = String(text || '').trim();
         if (!t) return null;
 
-        // 뒤에 마침표 하나만 허용합니다.
-        var core = t.replace(/\.\s*$/, '').trim();
-        if (t !== core && t !== core + '.' && t !== core + '。') {
-            // 마침표 외의 꼬리가 있으면 시스템 알림이 아닙니다.
-            return null;
-        }
+        // 마침표 하나만 허용합니다.
+        var core = t.replace(/[.。]$/, '').trim();
+        if (t !== core && t !== core + '.' && t !== core + '。') return null;
 
-        // 가장 긴 동사부터 시도합니다.
-        var allVerbs = [];
-        for (var i = 0; i < JOIN_VERBS.length; i++) allVerbs.push({ v: JOIN_VERBS[i], kind: 'join' });
-        for (var j = 0; j < LEAVE_VERBS.length; j++) allVerbs.push({ v: LEAVE_VERBS[j], kind: 'leave' });
-        allVerbs.sort(function (a, b) { return b.v.length - a.v.length; });
-
-        for (var k = 0; k < allVerbs.length; k++) {
-            var v = allVerbs[k].v;
+        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
+            var item = JOIN_LEAVE_VERBS[i];
+            var v = item.v;
             if (core.length <= v.length) continue;
             if (core.slice(-v.length) !== v) continue;
 
-            var before = core.slice(0, core.length - v.length).trim();
-            var nameMatch = before.match(/^(.+)\s*님(?:이)?\s*$/);
+            var nameMatch = core.slice(0, core.length - v.length).trim()
+                .match(/^(.+)\s*님(?:이)?\s*$/);
             if (!nameMatch) continue;
 
-            var namePart = nameMatch[1].trim();
-            if (!namePart) continue;
-
             var names = [];
-            var parts = namePart.split(/[,、·]/);
             var bad = false;
+            var parts = nameMatch[1].trim().split(/[,、·]/);
             for (var p = 0; p < parts.length; p++) {
                 var n = parts[p].trim().replace(/님\s*$/, '').trim();
-                // 카카오톡 표시 이름은 보통 공백이 없습니다.
-                // 공백이 있으면 일반 채팅으로 보고 집계하지 않습니다.
                 if (!n || /\s/.test(n)) { bad = true; break; }
                 if (names.indexOf(n) < 0) names.push(n);
             }
             if (bad || names.length === 0) continue;
 
-            return { names: names, kind: allVerbs[k].kind };
+            return { names: names, kind: item.kind };
         }
 
         return null;
