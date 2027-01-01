@@ -1,3 +1,4 @@
+                .replace(/\s/g, '')
                 .toLowerCase();
 
             if (flat === raw) {
@@ -378,4 +379,3 @@
             msg,
             '🎉 회원가입 완료 🍀\n👤 이름 : ' + name +
             '\n🆔 회원번호 : ' + id
-        );

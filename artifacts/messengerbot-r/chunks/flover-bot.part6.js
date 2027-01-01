@@ -1,3 +1,4 @@
+                    handleCap(db, msg, args);
                     break;
 
                 case '사용법':

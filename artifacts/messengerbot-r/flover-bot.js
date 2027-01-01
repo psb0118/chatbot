@@ -449,10 +449,11 @@
             if (mode === 'chosung') quiz.mode = 'chosung';
         }
 
+        quiz.question = getQuizQuestionFromQuiz(quiz);
         quiz.difficulty = difficulty;
         db.songQuizRooms[room] = quiz;
         saveDb(db);
-        say(msg, getQuizQuestionFromQuiz(quiz) + '\n난이도: ' + difficultyLabel(difficulty));
+        say(msg, quiz.question + '\n난이도: ' + difficultyLabel(difficulty));
     }
 
     function getQuizQuestionFromQuiz(quiz) {
@@ -603,7 +604,7 @@
         } else {
             if (!Array.isArray(user.quizWrong)) user.quizWrong = [];
             var wrongEntry = {
-                q: getQuizQuestionFromQuiz(quiz).split('\n')[1] || '',
+                q: String(quiz.question || '').split('\n')[1] || '',
                 yours: String(answer || ''),
                 correct: getQuizAnswerFromQuiz(quiz),
                 at: nowMs()

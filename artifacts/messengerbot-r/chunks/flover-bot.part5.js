@@ -1,3 +1,4 @@
+            db.timetableReminded.date = today;
             db.timetableReminded.slot = -1;
         }
         for (var i = 0; i < TIMETABLE.length; i++) {
@@ -378,4 +379,3 @@
                     break;
 
                 case '상한':
-                    handleCap(db, msg, args);

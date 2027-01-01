@@ -1,3 +1,4 @@
+        );
     }
 
     // =========================================================
@@ -378,4 +379,3 @@
             }
             if (bad || names.length === 0) continue;
 
-            return { names: names, kind: item.kind };
