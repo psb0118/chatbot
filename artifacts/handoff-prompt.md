@@ -1,0 +1,77 @@
+# 인수인계 프롬프트 (Handoff Prompt)
+
+아래 내용을 새 Freebuff 프로젝트의 첫 메시지로 붙여 넣으세요.
+
+---
+
+## 프로젝트 개요
+fromis_9 팬 카카오톡 봇입니다. 두 버전이 있습니다.
+1. MessengerBot R 버전: `artifacts/messengerbot-r/flover-bot.js` (Rhino JS, ES5, 단일 파일)
+2. Iris 버전: `artifacts/iris-fan-bot/main.py` (Python, irispy-client)
+
+새 프로젝트에서는 Iris 버전을 중심으로 개발하고, MessengerBot R 버전의 기능을 모두 포팅합니다.
+
+## MessengerBot R 버전 구현 기능 (기준)
+- `!가입`: 정확히 3줄 출력.
+- 레벨 공식: `floor(sqrt(EXP/100)) + 1`.
+- 시공표: 칸당 하루 1회 +100 EXP (멤버 9인).
+- 채팅 EXP: 메시지당 +2, 1초 쿨다운, 하루 상한 없음, 입덕일 제한 없음. EXP 경로는 채팅 + 시공표.
+- 일일 퀴즈: 오답 시 짧은 안내 메시지.
+- 노래 퀴즈: 오답 처리 버그 수정됨 (`user` -> `db.users[userId]`).
+- 시공표: 정확한 시·분에만 적중. 불일치 시 현재 KST와 시공표 시각 함께 표시.
+- 백업: JSON 문자열로 직렬화.
+- 후속 기능 (간소화 적용):
+  - 오답 재출제 (wrong quiz retry)
+  - 출석 스트릭 (attendance streak)
+  - 생일 자동 축하 (birthday auto celebration)
+  - 도배 방지: 롤링 윈도우 (spam prevention rolling window)
+  - 단계별 힌트 (step hints)
+  - 월간 TOP3 뱃지: ID 매칭 (monthly TOP3 badge by ID)
+  - 신규 사용자 가이드 (new user guide)
+  - 자동 백업 (auto backup)
+- 소프트 밴: `!강퇴` / `!밴해제` / `!밴목록`. MessengerBot R에는 실제 강퇴 API가 없음.
+- 차단된 사용자의 입퇴장 메시지는 무시하되 횟수는 집계 (`handleJoinLeave` silent 플래그).
+- `JOIN_LEAVE_VERBS`: 채팅방을 나갔습니다, 방을 나갔습니다, 초대되었습니다, 강퇴되었습니다, 추방되었습니다, 참여했습니다, 입장했습니다, 퇴장했습니다, 들어왔습니다, 나갔습니다.
+- `ADMIN_USER_IDS: ['874728']`.
+- `emptyDb`/`loadDb`: joinLog, memberQuizScores, chosungQuizScores, unmatchedJoinLeave, roomExp, birthdayAnnouncedDate, wrongQuizRooms, timetableReminded, backup, messageCount, dailyQuizRooms, dailyQuizScores, lastMonthAnnounced, adminAlerts, banned.
+- 사용자 스키마: badges, quizWrong, streakDays, lastStreakDate, msgWindowStart, msgWindowCount.
+
+## Iris 버전 현재 구현
+- 가입, `!정보`, `!레벨`, `!퀴즈`, `!일일퀴즈`, `!오답노트`, `!오답퀴즈`
+- `!강퇴`, `!밴해제`, `!밴목록` (소프트 밴 + Iris 강퇴 엔드포인트 시도)
+- 입퇴장 횟수 집계 (new_member / del_member)
+- 메시지당 +2 EXP, 레벨 자동 계산
+- KST 기준 일일퀴즈
+
+## 아직 포팅/구현해야 할 기능 (Iris 버전)
+- 시공표 (timetable) + 칸당 +100 EXP
+- 노래 퀴즈 / 초성 퀴즈 전체 (song quiz, chosung quiz)
+- 오답 재출제 전체 로직
+- 출석 스트릭
+- 생일 자동 축하
+- 도배 방지 (롤링 윈도우)
+- 단계별 힌트
+- 월간 TOP3 뱃지 (ID 매칭)
+- 신규 사용자 가이드
+- 자동 백업
+- 백업 JSON 문자열 직렬화
+- 시공표 정확 시·분 적중 + 불일치 안내
+- `JOIN_LEAVE_VERBS` 기반 입퇴장 파싱 보강
+- `check.sh` 수준의 구문/동기화 검증
+
+## 규칙
+- 답변은 한국어.
+- 요청 없는 기능 추가 금지.
+- 비밀키는 `.env`만.
+- `pnpm-workspace.yaml` 수정 금지.
+- 커밋 footer: `🤖 Generated with Codebuff` + `Co-Authored-By: Codebuff <noreply@codebuff.com>`.
+- 폰 전용 API2 단일 파일(Rhino ES5) 유지 (MessengerBot R 버전).
+- Rhino 호환: `var`, 문자열 연결.
+
+## 저장소
+- MessengerBot R: `psb0118/chatbot` → `artifacts/messengerbot-r/`
+- Iris: `psb0118/chatbot2` (루트)
+
+---
+
+위 내용을 기준으로 작업을 이어가 주세요.
