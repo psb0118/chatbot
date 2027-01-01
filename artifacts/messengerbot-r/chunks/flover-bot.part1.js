@@ -1,16 +1,4 @@
-;
-        var related = getRelatedAlbumSongs(song);
-
-        if (stage === 1) {
-            if (related.length > 0) {
-                var examples = [];
-                var count = Math.min(3, related.length);
-
-                for (var i = 0; i < count; i++) {
-                    examples.push(related[i]);
-                }
-
-                return '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
+turn '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
             }
 
             return '앨범 정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올려 보세요.';
@@ -343,4 +331,7 @@
         }
         var lines = ['[ ' + title + ' 순위 ]'];
         for (var i = 0; i < rows.length && i < 10; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — 
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
+        }
+        say(msg, lines.join('\n'));
+ 

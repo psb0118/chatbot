@@ -1,5 +1,4 @@
-등록',
-            '!이름변경 이름 — 이름 변경',
+�경',
             '!추천곡 — 랜덤 추천곡',
             '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
             '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
@@ -8,7 +7,6 @@
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
             '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
-            '!용어 — 팬 용어 사전',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -102,7 +100,6 @@
 
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
-            announceEvents(db, msg);
             checkTimetableReminder(db, msg);
             announceMonthlyTop(db, msg);
             pruneCaches(db);
@@ -297,10 +294,6 @@
                     handleWrongQuiz(db, msg);
                     break;
 
-                case '용어':
-                case '사전':
-                    handleGlossary(db, msg);
-                    break;
 
                 case '레벨':
                     handleLevel(db, msg, args);

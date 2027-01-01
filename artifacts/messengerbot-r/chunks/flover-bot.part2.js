@@ -1,7 +1,4 @@
-' + rows[i].correct + '곡');
-        }
-        say(msg, lines.join('\n'));
-    }
+   }
 
     // =========================================================
     // TIMETABLE
@@ -195,7 +192,6 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
-            eventAnnouncedDate: '',
             wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
@@ -295,9 +291,6 @@
 
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
-
-        db.eventAnnouncedDate = typeof raw.eventAnnouncedDate === 'string'
-            ? raw.eventAnnouncedDate : '';
 
         db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
             ? raw.wrongQuizRooms : {};
@@ -454,5 +447,4 @@
             rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
-        if (rows.length < 3) return;
-        var lines = ['🏆 이�
+        if (rows.length < 3) ret

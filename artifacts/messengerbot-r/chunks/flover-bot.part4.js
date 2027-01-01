@@ -1,4 +1,11 @@
-v: '강퇴되었습니다', kind: 'leave' },
+==========
+
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
         { v: '추방되었습니다', kind: 'leave' },
         { v: '참여했습니다', kind: 'join' },
         { v: '입장했습니다', kind: 'join' },
@@ -354,18 +361,4 @@ v: '강퇴되었습니다', kind: 'leave' },
         if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
 
         // 방별 활동 비교
-        var roomRows = [];
-        for (var rr in log) {
-            if (!log.hasOwnProperty(rr)) continue;
-            var rlog2 = log[rr];
-            var rj = 0, rl = 0;
-            for (var rn in rlog2) {
-                if (!rlog2.hasOwnProperty(rn)) continue;
-                rj += (rlog2[rn].joins || 0);
-                rl += (rlog2[rn].leaves || 0);
-            }
-            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
-        }
-        roomRows.sort(function (a, b) { return b.total - a.total; });
-        if (roomRows.length > 1) {
-            l
+        v

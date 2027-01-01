@@ -1,4 +1,18 @@
-ines.push('');
+ar roomRows = [];
+        for (var rr in log) {
+            if (!log.hasOwnProperty(rr)) continue;
+            var rlog2 = log[rr];
+            var rj = 0, rl = 0;
+            for (var rn in rlog2) {
+                if (!rlog2.hasOwnProperty(rn)) continue;
+                rj += (rlog2[rn].joins || 0);
+                rl += (rlog2[rn].leaves || 0);
+            }
+            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
+        }
+        roomRows.sort(function (a, b) { return b.total - a.total; });
+        if (roomRows.length > 1) {
+            lines.push('');
             lines.push('[ 방별 활동 (상위 5) ]');
             for (var ri = 0; ri < roomRows.length && ri < 5; ri++) {
                 lines.push((ri + 1) + '. ' + roomRows[ri].room +
@@ -96,14 +110,6 @@ ines.push('');
         say(msg, lines.join('\n'));
     }
 
-    function handleGlossary(db, msg) {
-        var lines = ['[ 팬 용어 사전 ]'];
-        for (var i = 0; i < GLOSSARY.length; i++) {
-            lines.push('· ' + GLOSSARY[i].term + ' — ' + GLOSSARY[i].desc);
-        }
-        say(msg, lines.join('\n'));
-    }
-
     function handleProfile(db, msg, args) {
         var name = args.join(' ').trim();
         var member = matchMember(name);
@@ -139,23 +145,6 @@ ines.push('');
         }
         db.birthdayAnnouncedDate = today;
         say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
-    }
-
-    function announceEvents(db, msg) {
-        var today = kstDay(nowMs());
-        if (db.eventAnnouncedDate === today) return;
-        var d = new Date(nowMs() + 9 * 3600000);
-        var m = d.getUTCMonth() + 1;
-        var day = d.getUTCDate();
-        var texts = [];
-        for (var i = 0; i < HISTORY.length; i++) {
-            if (HISTORY[i].month === m && HISTORY[i].day === day) {
-                texts.push(HISTORY[i].text);
-            }
-        }
-        db.eventAnnouncedDate = today;
-        if (texts.length === 0) return;
-        say(msg, '📅 오늘의 fromis_9 역사\n· ' + texts.join('\n· '));
     }
 
     function checkTimetableReminder(db, msg) {
@@ -368,4 +357,5 @@ ines.push('');
             '!최애등록 멤버 — 최애 등록',
             '!최애순위 — 최애 멤버 순위',
             '!입덕 — 입덕일 확인',
-            '!입덕등록 날짜 — 입덕일 
+            '!입덕등록 날짜 — 입덕일 등록',
+            '!이름변경 이름 — 이름 �

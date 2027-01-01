@@ -62,17 +62,6 @@
         { month: 4, day: 1, text: 'fromis_9 일본 데뷔 (2026)' }
     ];
 
-    var GLOSSARY = [
-        { term: '플로버 (FLOVER)', desc: 'fromis_9 팬덤 이름' },
-        { term: '시공표', desc: '정해진 시각에 정해진 말을 보내면 EXP를 받는 이벤트' },
-        { term: '입덕', desc: '팬이 된 날짜' },
-        { term: '최애', desc: '가장 좋아하는 멤버' },
-        { term: '컴백', desc: '새 앨범 발표 및 활동 시작' },
-        { term: '데뷔', desc: 'fromis_9 데뷔일 2018-01-24' },
-        { term: 'EXP', desc: '경험치. 채팅·시공표·퀴즈로 쌓임' },
-        { term: '레벨', desc: 'sqrt(EXP/100) 내림 + 1' }
-    ];
-
     var POSITIONS = {
         '이새롬': '팀장, 리드댄서, 보컬, 래퍼, 비주얼',
         '송하영': '부리더, 리드보컬, 메인댄서',
@@ -866,7 +855,6 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
-            eventAnnouncedDate: '',
             wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
@@ -966,9 +954,6 @@
 
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
-
-        db.eventAnnouncedDate = typeof raw.eventAnnouncedDate === 'string'
-            ? raw.eventAnnouncedDate : '';
 
         db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
             ? raw.wrongQuizRooms : {};
@@ -2087,14 +2072,6 @@
         say(msg, lines.join('\n'));
     }
 
-    function handleGlossary(db, msg) {
-        var lines = ['[ 팬 용어 사전 ]'];
-        for (var i = 0; i < GLOSSARY.length; i++) {
-            lines.push('· ' + GLOSSARY[i].term + ' — ' + GLOSSARY[i].desc);
-        }
-        say(msg, lines.join('\n'));
-    }
-
     function handleProfile(db, msg, args) {
         var name = args.join(' ').trim();
         var member = matchMember(name);
@@ -2130,23 +2107,6 @@
         }
         db.birthdayAnnouncedDate = today;
         say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
-    }
-
-    function announceEvents(db, msg) {
-        var today = kstDay(nowMs());
-        if (db.eventAnnouncedDate === today) return;
-        var d = new Date(nowMs() + 9 * 3600000);
-        var m = d.getUTCMonth() + 1;
-        var day = d.getUTCDate();
-        var texts = [];
-        for (var i = 0; i < HISTORY.length; i++) {
-            if (HISTORY[i].month === m && HISTORY[i].day === day) {
-                texts.push(HISTORY[i].text);
-            }
-        }
-        db.eventAnnouncedDate = today;
-        if (texts.length === 0) return;
-        say(msg, '📅 오늘의 fromis_9 역사\n· ' + texts.join('\n· '));
     }
 
     function checkTimetableReminder(db, msg) {
@@ -2369,7 +2329,6 @@
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
             '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
-            '!용어 — 팬 용어 사전',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -2463,7 +2422,6 @@
 
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
-            announceEvents(db, msg);
             checkTimetableReminder(db, msg);
             announceMonthlyTop(db, msg);
             pruneCaches(db);
@@ -2658,10 +2616,6 @@
                     handleWrongQuiz(db, msg);
                     break;
 
-                case '용어':
-                case '사전':
-                    handleGlossary(db, msg);
-                    break;
 
                 case '레벨':
                     handleLevel(db, msg, args);

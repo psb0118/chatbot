@@ -62,17 +62,6 @@
         { month: 4, day: 1, text: 'fromis_9 일본 데뷔 (2026)' }
     ];
 
-    var GLOSSARY = [
-        { term: '플로버 (FLOVER)', desc: 'fromis_9 팬덤 이름' },
-        { term: '시공표', desc: '정해진 시각에 정해진 말을 보내면 EXP를 받는 이벤트' },
-        { term: '입덕', desc: '팬이 된 날짜' },
-        { term: '최애', desc: '가장 좋아하는 멤버' },
-        { term: '컴백', desc: '새 앨범 발표 및 활동 시작' },
-        { term: '데뷔', desc: 'fromis_9 데뷔일 2018-01-24' },
-        { term: 'EXP', desc: '경험치. 채팅·시공표·퀴즈로 쌓임' },
-        { term: '레벨', desc: 'sqrt(EXP/100) 내림 + 1' }
-    ];
-
     var POSITIONS = {
         '이새롬': '팀장, 리드댄서, 보컬, 래퍼, 비주얼',
         '송하영': '부리더, 리드보컬, 메인댄서',
@@ -324,4 +313,16 @@
     }
 
     function getSongQuizHint(song, stage) {
-        var album = getSongAlbumInfo(song)
+        var album = getSongAlbumInfo(song);
+        var related = getRelatedAlbumSongs(song);
+
+        if (stage === 1) {
+            if (related.length > 0) {
+                var examples = [];
+                var count = Math.min(3, related.length);
+
+                for (var i = 0; i < count; i++) {
+                    examples.push(related[i]);
+                }
+
+                re
