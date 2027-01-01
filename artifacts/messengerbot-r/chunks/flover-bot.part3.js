@@ -262,20 +262,16 @@
         var now = nowMs();
         var hm = kstHourMinute(now);
 
-        if (!db.timeBypassActive) {
-            var slotMin = slot.hour * 60 + slot.minute;
-            var nowMin = hm.hour * 60 + hm.minute;
-            var diff = Math.abs(nowMin - slotMin);
-            if (diff > 720) diff = 1440 - diff;
-
-            if (diff > 1) {
-                say(
-                    msg,
-                    '⏰ 지금은 ' + pad2(hm.hour) + ':' + pad2(hm.minute) + ' (KST) 이에요.\n' +
-                    slot.code + ' 시공표는 ' + timeText(slot) + ' (±1분) 에만 적중해요.'
-                );
-                return;
-            }
+        if (!db.timeBypassActive && (
+            hm.hour !== slot.hour ||
+            hm.minute !== slot.minute
+        )) {
+            say(
+                msg,
+                '⏰ 지금은 ' + pad2(hm.hour) + ':' + pad2(hm.minute) + ' (KST) 이에요.\n' +
+                slot.code + ' 시공표는 ' + timeText(slot) + ' 에만 적중해요.'
+            );
+            return;
         }
 
         var user = currentUser(db, msg);
@@ -379,3 +375,7 @@
                 var n = parts[p].trim().replace(/님\s*$/, '').trim();
                 if (!n) { bad = true; break; }
                 if (names.indexOf(n) < 0) names.push(n);
+            }
+            if (bad || names.length === 0) continue;
+
+            return { names: names, kind: item.kind };

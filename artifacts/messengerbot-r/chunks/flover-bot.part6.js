@@ -1,9 +1,5 @@
                     break;
 
-                case '상한':
-                    handleCap(db, msg, args);
-                    break;
-
                 case '사용법':
                 case '도움말':
                 case '명령어':
