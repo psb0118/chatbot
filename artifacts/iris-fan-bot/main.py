@@ -8,6 +8,8 @@ import sys
 import os
 import json
 import threading
+import random
+import math
 
 try:
     from iris import Bot, ChatContext
@@ -19,6 +21,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "data.json")
 
 ADMIN_USER_IDS = ["874728"]
+
+QUIZ_QUESTIONS = [
+    ("fromis_9 데뷔일은? (YYYY-MM-DD)", "2018-01-24"),
+    ("fromis_9 멤버 수는?", "9"),
+    ("fromis_9 팬덤 이름은?", "플로버"),
+]
 
 
 def load_db():
@@ -87,6 +95,12 @@ def handle_command(chat, text):
 
     if cmd in ("가입", "회원가입"):
         handle_signup(chat)
+    elif cmd in ("정보", "내정보"):
+        handle_info(chat)
+    elif cmd == "레벨":
+        handle_level(chat)
+    elif cmd in ("퀴즈", "노래퀴즈"):
+        handle_quiz(chat)
     elif cmd == "강퇴" and args:
         handle_kick(chat, args[0])
     elif cmd == "밴해제" and args:
@@ -97,6 +111,9 @@ def handle_command(chat, text):
         chat.reply(
             "fromis_9 팬봇 (Iris)\n"
             "!가입 — 가입\n"
+            "!정보 — 내 정보\n"
+            "!레벨 — 레벨 확인\n"
+            "!퀴즈 — 퀴즈\n"
             "!강퇴 <번호> — 차단 + 강퇴 시도 (관리자)\n"
             "!밴해제 <번호> — 차단 해제 (관리자)\n"
             "!밴목록 — 차단 목록 (관리자)"
@@ -113,6 +130,39 @@ def handle_signup(chat):
     db["users"][uid] = {"name": chat.sender.name, "exp": 0, "level": 1}
     db.setdefault("links", {})[uid] = uid
     chat.reply("가입 완료! 환영합니다 " + (chat.sender.name or ""))
+
+
+def handle_info(chat):
+    uid = uid_of(chat)
+    user = db["users"].get(uid)
+    if not user:
+        chat.reply("먼저 !가입 해 주세요.")
+        return
+    chat.reply(
+        "[ 내 정보 ]\n"
+        "이름: " + str(user.get("name")) + "\n"
+        "EXP: " + str(user.get("exp", 0)) + "\n"
+        "레벨: " + str(user.get("level", 1))
+    )
+
+
+def handle_level(chat):
+    uid = uid_of(chat)
+    user = db["users"].get(uid)
+    if not user:
+        chat.reply("먼저 !가입 해 주세요.")
+        return
+    exp = user.get("exp", 0)
+    level = int(math.floor(math.sqrt(exp / 100.0))) + 1
+    user["level"] = level
+    chat.reply("Lv." + str(level) + " (EXP " + str(exp) + ")")
+
+
+def handle_quiz(chat):
+    q, a = random.choice(QUIZ_QUESTIONS)
+    chat.reply("[ 퀴즈 ] " + q + "\n답을 채팅으로 보내 주세요.")
+    # 간단히 정답을 저장하지 않고 안내만 합니다.
+    chat.reply("정답: " + a)
 
 
 def handle_kick(chat, target):
@@ -174,6 +224,7 @@ def record_activity(chat):
     if uid not in db["users"]:
         return
     db["users"][uid]["exp"] = db["users"][uid].get("exp", 0) + 2
+    db["users"][uid]["level"] = int(math.floor(math.sqrt(db["users"][uid]["exp"] / 100.0))) + 1
 
 
 @bot.on_event("new_member")
