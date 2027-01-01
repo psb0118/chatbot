@@ -531,6 +531,9 @@ def handle_kick(chat, target):
         chat.reply("관리자만 사용할 수 있어요.")
         return
     target = target.strip()
+    if not target.isdigit():
+        chat.reply("회원번호는 숫자여야 해요: " + target)
+        return
     db.setdefault("banned", {})[target] = True
     save_db(db)
     chat.reply("🚫 " + target + " 님을 차단했어요.")
