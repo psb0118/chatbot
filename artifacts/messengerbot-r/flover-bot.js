@@ -1125,30 +1125,75 @@
     // JOIN / LEAVE (입장 / 퇴장)
     // =========================================================
 
-    var JOIN_LEAVE_RE = /^(.+?)님이 (들어왔습니다|나갔습니다|초대되었습니다|강퇴되었습니다)\.?$/;
+    var JOIN_TRIGGERS = [
+        '들어왔', '나갔', '입장했', '퇴장했', '참여했',
+        '초대되었', '강퇴되었', '추방되었', '방을 나갔', '채팅방을 나갔'
+    ];
+    var LEAVE_TRIGGERS = [
+        '나갔', '퇴장했', '강퇴되었', '추방되었', '방을 나갔', '채팅방을 나갔'
+    ];
 
-    function handleJoinLeave(db, msg, name, type) {
+    function parseJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return null;
+
+        // 트리거 동사가 포함되어 있어야 합니다.
+        var isJoin = false;
+        var isLeave = false;
+
+        for (var i = 0; i < JOIN_TRIGGERS.length; i++) {
+            if (t.indexOf(JOIN_TRIGGERS[i]) >= 0) isJoin = true;
+        }
+        for (var j = 0; j < LEAVE_TRIGGERS.length; j++) {
+            if (t.indexOf(LEAVE_TRIGGERS[j]) >= 0) isLeave = true;
+        }
+
+        if (!isJoin && !isLeave) return null;
+        // 나감/퇴장이 더 구체적이므로 우선합니다.
+        var kind = isLeave ? 'leave' : 'join';
+
+        // '이름님' 형태를 모두 추출합니다 (여러 명 지원).
+        var names = [];
+        var re = /(.+?)님/g;
+        var m;
+
+        while ((m = re.exec(t)) !== null) {
+            var n = m[1].trim();
+            // '님' 앞에 콤마/공백이 섞여 있을 수 있으므로 정리합니다.
+            n = n.replace(/^[,、·\s]+/, '').replace(/[,、·\s]+$/, '').trim();
+            if (n && names.indexOf(n) < 0) names.push(n);
+        }
+
+        if (names.length === 0) return null;
+        return { names: names, kind: kind };
+    }
+
+    function handleJoinLeave(db, msg, names, kind) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
-        if (!db.joinLog[name]) db.joinLog[name] = { joins: 0, leaves: 0 };
 
-        var rec = db.joinLog[name];
+        for (var i = 0; i < names.length; i++) {
+            var name = names[i];
 
-        if (type === '들어왔습니다' || type === '초대되었습니다') {
-            rec.joins = (rec.joins || 0) + 1;
+            if (!db.joinLog[name]) db.joinLog[name] = { joins: 0, leaves: 0 };
+            var rec = db.joinLog[name];
 
-            say(
-                msg,
-                '👋 ' + name + '님이 들어왔습니다 ' +
-                '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)'
-            );
-        } else {
-            rec.leaves = (rec.leaves || 0) + 1;
+            if (kind === 'join') {
+                rec.joins = (rec.joins || 0) + 1;
 
-            say(
-                msg,
-                '👋 ' + name + '님이 나갔습니다 ' +
-                '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-            );
+                say(
+                    msg,
+                    '👋 ' + name + '님이 들어왔습니다 ' +
+                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)'
+                );
+            } else {
+                rec.leaves = (rec.leaves || 0) + 1;
+
+                say(
+                    msg,
+                    '👋 ' + name + '님이 나갔습니다 ' +
+                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                );
+            }
         }
     }
 
@@ -1291,10 +1336,10 @@
         try {
 
             // 입장/퇴장 시스템 메시지 감지 (가입 여부와 무관하게 동작)
-            var jlMatch = text.match(JOIN_LEAVE_RE);
+            var jl = parseJoinLeave(text);
 
-            if (jlMatch) {
-                handleJoinLeave(db, msg, jlMatch[1], jlMatch[2]);
+            if (jl) {
+                handleJoinLeave(db, msg, jl.names, jl.kind);
                 saveDb(db);
                 return;
             }
