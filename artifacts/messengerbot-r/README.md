@@ -24,12 +24,14 @@
 
 ### 폰·태블릿에서 붙일 때 (클립보드 한계)
 
-파일이 1,500줄이라 태블릿에서 한 번에 복사되지 않을 수 있습니다. 아래 4개 조각을 순서대로 붙여 넣으세요.
+파일이 2,000줄 가까이 되어 태블릿에서 한 번에 복사되지 않을 수 있습니다. 아래 조각을 순서대로 붙여 넣으세요.
 
 1. `chunks/flover-bot.part0.js`
 2. `chunks/flover-bot.part1.js`
 3. `chunks/flover-bot.part2.js`
 4. `chunks/flover-bot.part3.js`
+5. `chunks/flover-bot.part4.js`
+6. `chunks/flover-bot.part5.js`
 
 각 조각은 브라우저에서 열어 "모두 선택 → 복사" 한 뒤 편집 화면에 붙여 넣고, 커서를 맨 끝으로 이동한 다음 다음 조각을 붙입니다. 4개를 다 붙인 뒤 "저장하고 컴파일"을 누릅니다.
 
