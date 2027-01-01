@@ -1,3 +1,108 @@
+=======================
+    // TIMETABLE
+    // =========================================================
+
+    var TIMETABLE = [
+        { code: '새롬시', hour: 1, minute: 7 },
+        { code: '서연시', hour: 1, minute: 22 },
+        { code: '지원시', hour: 3, minute: 20 },
+        { code: '지헌시', hour: 4, minute: 17 },
+        { code: '채영시', hour: 5, minute: 14 },
+        { code: '나경시', hour: 6, minute: 1 },
+        { code: '하영시', hour: 9, minute: 29 },
+        { code: '지선시', hour: 11, minute: 23 },
+        { code: '규리시', hour: 12, minute: 27 },
+        { code: '111', hour: 1, minute: 11 },
+        { code: '222', hour: 2, minute: 22 },
+        { code: '333', hour: 3, minute: 33 },
+        { code: '444', hour: 4, minute: 44 },
+        { code: '555', hour: 5, minute: 55 },
+        { code: '데뷔시', hour: 1, minute: 24 },
+        { code: '약속시', hour: 21, minute: 0 },
+        { code: '0000', hour: 0, minute: 0 },
+        { code: '1111', hour: 11, minute: 11 }
+    ];
+
+    // =========================================================
+    // TIME FUNCTIONS
+    // =========================================================
+
+    function nowMs() {
+        return new Date().getTime();
+    }
+
+    function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+    }
+
+    function kstDay(ms) {
+        var d = new Date((ms || nowMs()) + 9 * 3600000);
+
+        return d.getUTCFullYear() + '-' +
+            pad2(d.getUTCMonth() + 1) + '-' +
+            pad2(d.getUTCDate());
+    }
+
+    function kstHourMinute(ms) {
+        var d = new Date((ms || nowMs()) + 9 * 3600000);
+
+        return {
+            hour: d.getUTCHours(),
+            minute: d.getUTCMinutes()
+        };
+    }
+
+    // =========================================================
+    // LEVEL
+    // =========================================================
+
+    function levelForExp(exp) {
+        return Math.floor(
+            Math.sqrt(Math.max(0, exp) / 100)
+        ) + 1;
+    }
+
+    function expForLevel(level) {
+        var step = Math.max(1, level) - 1;
+        return 100 * step * step;
+    }
+
+    // =========================================================
+    // USER IDENTITY
+    // =========================================================
+
+    function identityOf(msg) {
+        var author = msg.author || {};
+        var hash = author.hash;
+
+        if (hash) {
+            return 'h:' + hash;
+        }
+
+        return 'n:' + msg.room + ':' +
+            (author.name || '알수없음');
+    }
+
+    function displayNameOf(msg) {
+        var name = (msg.author && msg.author.name) || '알수없음';
+
+        return String(name).replace(/^\s+|\s+$/g, '');
+    }
+
+    // =========================================================
+    // UTILITIES
+    // =========================================================
+
+    function matchMember(text) {
+        var raw = String(text || '')
+            .replace(/\s/g, '')
+            .toLowerCase();
+
+        if (!raw) return null;
+
+        var exact = null;
+        var partial = [];
+
         for (var i = 0; i < MEMBERS.length; i++) {
             var flat = MEMBERS[i]
                 .replace(/\s/g, '')
@@ -85,6 +190,8 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
+            eventAnnouncedDate: '',
+            wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
@@ -184,6 +291,12 @@
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
 
+        db.eventAnnouncedDate = typeof raw.eventAnnouncedDate === 'string'
+            ? raw.eventAnnouncedDate : '';
+
+        db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
+            ? raw.wrongQuizRooms : {};
+
         if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
             db.timetableReminded = {
                 date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
@@ -263,6 +376,8 @@
         if (typeof u.streakDays !== 'number') u.streakDays = 0;
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
+        if (!Array.isArray(u.badges)) u.badges = [];
+        if (!Array.isArray(u.recentMsgs)) u.recentMsgs = [];
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -337,45 +452,6 @@
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    function addExp(user, amount) {
-        user.totalExp = Math.max(
-            0,
-            (user.totalExp || 0) + amount
-        );
-    }
-
-    function recordActivity(db, msg) {
-        var user = currentUser(db, msg);
-
-        if (!user) return;
-
-        var now = nowMs();
-
-        if (
-            now - (user.lastMessageAt || 0) <
-            CONFIG.MESSAGE_COOLDOWN_MS
-        ) {
-            return;
-        }
-
-        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
-            ? db.settings.expDailyCap : 0;
-        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
-            ? db.settings.expRoomCap : 0;
-        var day = kstDay(now);
-
-        if (cap > 0) {
-            if (user.expDate !== day) {
-                user.expDate = day;
-                user.expToday = 0;
-            }
-            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
-                return;
-            }
-        }
-
-        if (roomCap > 0) {
+            // 뱃지 부여
+            for (var bid in db.users) {
+                if (!db.users.hasOwnProperty(bid)) co

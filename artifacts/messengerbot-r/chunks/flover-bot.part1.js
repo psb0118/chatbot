@@ -1,3 +1,66 @@
+f (stage === 1) {
+            if (related.length > 0) {
+                var examples = [];
+                var count = Math.min(3, related.length);
+
+                for (var i = 0; i < count; i++) {
+                    examples.push(related[i]);
+                }
+
+                return '같은 앨범에 수록된 다른 곡: ' + examples.join(', ');
+            }
+
+            return '앨범 정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올려 보세요.';
+        }
+
+        if (stage === 2) {
+            return '곡 제목 구성 힌트: ' + getSongTitleProfile(song);
+        }
+
+        return '더 이상 제공할 정보 힌트가 없어요.\n정답을 입력하거나 !포기로 정답을 확인해 주세요.';
+    }
+
+    function getQuizAnswer(song, mode) {
+        var album = getSongAlbumInfo(song);
+        if (mode === 'album') return album.name;
+        if (mode === 'year') return String(album.year || '');
+        return song.title;
+    }
+
+    function getQuizQuestion(song, mode) {
+        var album = getSongAlbumInfo(song);
+        var related = getRelatedAlbumSongs(song);
+
+        if (mode === 'album') {
+            var picks = related.slice(0, 4);
+            if (picks.length === 0) picks = [song.title];
+            return '[ 앨범 맞히기 ]\n' +
+                '다음 수록곡이 들어 있는 앨범의 이름을 맞혀 보세요!\n' +
+                '수록곡: ' + picks.join(', ') + '\n' +
+                '정답은 앨범명만 입력하면 돼요.\n!힌트 / !포기';
+        }
+
+        if (mode === 'year') {
+            return '[ 발매 연도 맞히기 ]\n' +
+                '다음 앨범이 발매된 연도를 숫자로 입력해 보세요!\n' +
+                '앨범: ' + album.name + '\n' +
+                '정답 예시: 2021\n!힌트 / !포기';
+        }
+
+        return '[ fromis_9 노래 퀴즈 ]\n' +
+            '다음 정보를 보고 노래 제목을 맞혀 보세요!\n' +
+            getSongQuizOpeningHint(song) + '\n' +
+            '정답은 채팅으로 노래 제목을 입력하면 돼요.\n' +
+            '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
+    }
+
+    function shuffleString(s) {
+        var arr = String(s || '').split('');
+        for (var i = arr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
         }
         return arr.join('');
     }
@@ -169,6 +232,13 @@
 
     function handleSongQuizGiveUp(db, msg) {
         var room = quizRoomKey(msg);
+        var wq = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (wq) {
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '퀴즈 종료! 정답은 ' + wq.correct + ' 입니다.\n계속 복습: !오답퀴즈');
+            return;
+        }
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
@@ -275,108 +345,4 @@
         say(msg, lines.join('\n'));
     }
 
-    // =========================================================
-    // TIMETABLE
-    // =========================================================
-
-    var TIMETABLE = [
-        { code: '새롬시', hour: 1, minute: 7 },
-        { code: '서연시', hour: 1, minute: 22 },
-        { code: '지원시', hour: 3, minute: 20 },
-        { code: '지헌시', hour: 4, minute: 17 },
-        { code: '채영시', hour: 5, minute: 14 },
-        { code: '나경시', hour: 6, minute: 1 },
-        { code: '하영시', hour: 9, minute: 29 },
-        { code: '지선시', hour: 11, minute: 23 },
-        { code: '규리시', hour: 12, minute: 27 },
-        { code: '111', hour: 1, minute: 11 },
-        { code: '222', hour: 2, minute: 22 },
-        { code: '333', hour: 3, minute: 33 },
-        { code: '444', hour: 4, minute: 44 },
-        { code: '555', hour: 5, minute: 55 },
-        { code: '데뷔시', hour: 1, minute: 24 },
-        { code: '약속시', hour: 21, minute: 0 },
-        { code: '0000', hour: 0, minute: 0 },
-        { code: '1111', hour: 11, minute: 11 }
-    ];
-
-    // =========================================================
-    // TIME FUNCTIONS
-    // =========================================================
-
-    function nowMs() {
-        return new Date().getTime();
-    }
-
-    function pad2(n) {
-        return n < 10 ? '0' + n : String(n);
-    }
-
-    function kstDay(ms) {
-        var d = new Date((ms || nowMs()) + 9 * 3600000);
-
-        return d.getUTCFullYear() + '-' +
-            pad2(d.getUTCMonth() + 1) + '-' +
-            pad2(d.getUTCDate());
-    }
-
-    function kstHourMinute(ms) {
-        var d = new Date((ms || nowMs()) + 9 * 3600000);
-
-        return {
-            hour: d.getUTCHours(),
-            minute: d.getUTCMinutes()
-        };
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    function levelForExp(exp) {
-        return Math.floor(
-            Math.sqrt(Math.max(0, exp) / 100)
-        ) + 1;
-    }
-
-    function expForLevel(level) {
-        var step = Math.max(1, level) - 1;
-        return 100 * step * step;
-    }
-
-    // =========================================================
-    // USER IDENTITY
-    // =========================================================
-
-    function identityOf(msg) {
-        var author = msg.author || {};
-        var hash = author.hash;
-
-        if (hash) {
-            return 'h:' + hash;
-        }
-
-        return 'n:' + msg.room + ':' +
-            (author.name || '알수없음');
-    }
-
-    function displayNameOf(msg) {
-        var name = (msg.author && msg.author.name) || '알수없음';
-
-        return String(name).replace(/^\s+|\s+$/g, '');
-    }
-
-    // =========================================================
-    // UTILITIES
-    // =========================================================
-
-    function matchMember(text) {
-        var raw = String(text || '')
-            .replace(/\s/g, '')
-            .toLowerCase();
-
-        if (!raw) return null;
-
-        var exact = null;
-        var partial = [];
-
+    // ==================================

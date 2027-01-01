@@ -1,3 +1,64 @@
+ 노래 제목 맞히기',
+            '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
+            '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
+            '!멤버퀴즈 — 멤버 이름 맞히기',
+            '!초성퀴즈 — 노래 제목 초성 맞히기',
+            '!오답노트 — 틀린 퀴즈 복습',
+            '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
+            '!용어 — 팬 용어 사전',
+            '!시작 — 사용법 안내',
+            '!힌트 — 진행 중인 퀴즈 힌트',
+            '!포기 — 퀴즈 정답 공개 및 종료',
+            '!퀴즈순위 — 노래 퀴즈 순위',
+            '!멤버퀴즈순위 — 멤버 퀴즈 순위',
+            '!초성퀴즈순위 — 초성 퀴즈 순위',
+            '!레벨 — 내 레벨 확인',
+            '!레벨 회원번호 — 다른 회원 레벨 확인',
+            '!시공표 — 시공표 목록',
+            '!입퇴장 — 입장/퇴장 기록 (전체)',
+            '!입퇴장 방 — 이 방의 입장/퇴장 기록',
+            '!방통계 — 방/전체 통계',
+            '!무력화 — 관리자 전용, 비관리자 명령어 및 시공표 정지/해제',
+            '!사용법 — 명령어 확인',
+            '',
+            '[ 추가 명령어 ]'
+        ];
+
+        for (var i = 0; i < EXTRA_COMMANDS.length; i++) {
+            lines.push(EXTRA_COMMANDS[i]);
+        }
+
+        return lines.join('\n');
+    }
+
+    // =========================================================
+    // TYPO CORRECTION
+    // =========================================================
+
+    var ALL_COMMANDS = [
+        '가입','회원가입','연동','정보','내정보','최애','최애순위','최애등록',
+        '입덕','입덕등록','이름변경','추천곡','노래퀴즈','퀴즈','앨범퀴즈',
+        '연도퀴즈','멤버퀴즈','초성퀴즈','멤버퀴즈순위','초성퀴즈순위','힌트',
+        '포기','퀴즈순위','오답노트','레벨','관리자','관리자확인','시공표',
+        '시간확인','입퇴장','입퇴장미집계','입퇴장미집계초기화','무력화',
+        '프로필','오늘의역사','역사','방통계','데이터정보','백업','복원',
+        '백업정보','상한','사용법','도움말','명령어','help','일일퀴즈','일일퀴즈순위'
+    ];
+
+    function levenshtein(a, b) {
+        a = String(a || ''); b = String(b || '');
+        if (a === b) return 0;
+        if (!a.length) return b.length;
+        if (!b.length) return a.length;
+        var prev = [];
+        for (var j = 0; j <= b.length; j++) prev[j] = j;
+        for (var i = 1; i <= a.length; i++) {
+            var cur = [i];
+            for (var j2 = 1; j2 <= b.length; j2++) {
+                var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+                cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
+            }
+            prev = cur;
         }
         return prev[b.length];
     }
@@ -39,6 +100,7 @@
 
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
+            announceEvents(db, msg);
             checkTimetableReminder(db, msg);
             announceMonthlyTop(db, msg);
             pruneCaches(db);
@@ -78,7 +140,21 @@
             db.messageCount = (db.messageCount || 0) + 1;
             if (db.messageCount >= 100) {
                 db.messageCount = 0;
-                say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                // 자동 백업 스냅샷 생성
+                var autoSnap = {
+                    users: db.users,
+                    links: db.links,
+                    songQuizScores: db.songQuizScores,
+                    memberQuizScores: db.memberQuizScores,
+                    chosungQuizScores: db.chosungQuizScores,
+                    joinLog: db.joinLog,
+                    roomExp: db.roomExp,
+                    settings: db.settings,
+                    dailyQuizScores: db.dailyQuizScores,
+                    at: nowMs()
+                };
+                db.backup = { at: nowMs(), json: JSON.stringify(autoSnap) };
+                say(msg, '💾 메시지가 100개 쌓였어요. 자동 백업을 저장했어요. !복원 으로 되돌릴 수 있어요.');
             }
 
             var slot = findSlot(text);
@@ -96,6 +172,10 @@
                 var dailyQuiz = db.dailyQuizRooms && db.dailyQuizRooms[room];
                 if (dailyQuiz && dailyQuiz.date === kstDay(nowMs())) {
                     if (handleDailyQuizAnswer(db, msg, text)) return;
+                }
+                var wrongQuiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+                if (wrongQuiz) {
+                    if (handleWrongQuizAnswer(db, msg, text)) return;
                 }
                 var activeQuiz = db.songQuizRooms && db.songQuizRooms[room];
                 if (!activeQuiz && handleEasterEgg(msg, text)) {
@@ -211,6 +291,16 @@
                     handleQuizWrongNotes(db, msg);
                     break;
 
+                case '오답퀴즈':
+                    handleWrongQuiz(db, msg);
+                    break;
+
+                case '용어':
+                case '사전':
+                case '용어사전':
+                    handleGlossary(db, msg);
+                    break;
+
                 case '레벨':
                     handleLevel(db, msg, args);
                     break;
@@ -275,6 +365,11 @@
 
                 case '상한':
                     handleCap(db, msg, args);
+                    break;
+
+                case '시작':
+                case '가이드':
+                    say(msg, usageText());
                     break;
 
                 case '사용법':

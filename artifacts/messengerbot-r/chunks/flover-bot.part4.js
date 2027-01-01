@@ -1,48 +1,4 @@
-            '📈 Lv.' + levelForExp(user.totalExp) +
-            ' · ' + user.totalExp + ' EXP'
-        );
-    }
-
-    function handleTimetable(msg) {
-        var lines = [
-            '[ 시공표 ]',
-            '한국 시간 기준 · 칸마다 하루 한 번',
-            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
-        ];
-
-        for (var i = 0; i < TIMETABLE.length; i++) {
-            lines.push(
-                '· ' + TIMETABLE[i].code +
-                ' — ' + timeText(TIMETABLE[i])
-            );
-        }
-
-        say(msg, lines.join('\n'));
-    }
-
-    function handleTimeCheck(msg) {
-        var now = nowMs();
-        say(msg,
-            '[ 시간 확인 ]\n' +
-            '현재 KST: ' + formatKst(now) + '\n' +
-            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
-        );
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    // =========================================================
-    // JOIN / LEAVE (입장 / 퇴장)
-    // =========================================================
-
-    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
-    var JOIN_LEAVE_VERBS = [
-        { v: '채팅방을 나갔습니다', kind: 'leave' },
-        { v: '방을 나갔습니다', kind: 'leave' },
-        { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: 'leave' },
+leave' },
         { v: '추방되었습니다', kind: 'leave' },
         { v: '참여했습니다', kind: 'join' },
         { v: '입장했습니다', kind: 'join' },
@@ -379,3 +335,39 @@
                 joinCount += (rlog[n].joins || 0);
                 leaveCount += (rlog[n].leaves || 0);
             }
+        }
+        var favCounts = {};
+        for (var id2 in db.users) {
+            if (!db.users.hasOwnProperty(id2)) continue;
+            var u2 = db.users[id2];
+            if (u2 && u2.fav) favCounts[u2.fav] = (favCounts[u2.fav] || 0) + 1;
+        }
+        var topFav = '';
+        var topFavCount = 0;
+        for (var f in favCounts) {
+            if (favCounts[f] > topFavCount) { topFav = f; topFavCount = favCounts[f]; }
+        }
+        var lines = ['[ 방/전체 통계 ]'];
+        lines.push('회원 수: ' + userCount);
+        lines.push('총 EXP: ' + totalExp);
+        lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
+        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
+
+        // 방별 활동 비교
+        var roomRows = [];
+        for (var rr in log) {
+            if (!log.hasOwnProperty(rr)) continue;
+            var rlog2 = log[rr];
+            var rj = 0, rl = 0;
+            for (var rn in rlog2) {
+                if (!rlog2.hasOwnProperty(rn)) continue;
+                rj += (rlog2[rn].joins || 0);
+                rl += (rlog2[rn].leaves || 0);
+            }
+            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
+        }
+        roomRows.sort(function (a, b) { return b.total - a.total; });
+        if (roomRows.length > 1) {
+            lines.push('');
+            lines.push('[ 방별 활동 (상위 5) ]');
+            for (var ri = 

@@ -62,6 +62,17 @@
         { month: 4, day: 1, text: 'fromis_9 일본 데뷔 (2026)' }
     ];
 
+    var GLOSSARY = [
+        { term: '플로버 (FLOVER)', desc: 'fromis_9 팬덤 이름' },
+        { term: '시공표', desc: '정해진 시각에 정해진 말을 보내면 EXP를 받는 이벤트' },
+        { term: '입덕', desc: '팬이 된 날짜' },
+        { term: '최애', desc: '가장 좋아하는 멤버' },
+        { term: '컴백', desc: '새 앨범 발표 및 활동 시작' },
+        { term: '데뷔', desc: 'fromis_9 데뷔일 2018-01-24' },
+        { term: 'EXP', desc: '경험치. 채팅·시공표·퀴즈로 쌓임' },
+        { term: '레벨', desc: 'sqrt(EXP/100) 내림 + 1' }
+    ];
+
     var POSITIONS = {
         '이새롬': '팀장, 리드댄서, 보컬, 래퍼, 비주얼',
         '송하영': '부리더, 리드보컬, 메인댄서',
@@ -550,6 +561,13 @@
 
     function handleSongQuizGiveUp(db, msg) {
         var room = quizRoomKey(msg);
+        var wq = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (wq) {
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '퀴즈 종료! 정답은 ' + wq.correct + ' 입니다.\n계속 복습: !오답퀴즈');
+            return;
+        }
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
@@ -848,6 +866,8 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
+            eventAnnouncedDate: '',
+            wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
@@ -947,6 +967,12 @@
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
 
+        db.eventAnnouncedDate = typeof raw.eventAnnouncedDate === 'string'
+            ? raw.eventAnnouncedDate : '';
+
+        db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
+            ? raw.wrongQuizRooms : {};
+
         if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
             db.timetableReminded = {
                 date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
@@ -1026,6 +1052,8 @@
         if (typeof u.streakDays !== 'number') u.streakDays = 0;
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
+        if (!Array.isArray(u.badges)) u.badges = [];
+        if (!Array.isArray(u.recentMsgs)) u.recentMsgs = [];
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -1100,6 +1128,17 @@
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+            // 뱃지 부여
+            for (var bid in db.users) {
+                if (!db.users.hasOwnProperty(bid)) continue;
+                if (db.users[bid].name === rows[i].name) {
+                    if (!Array.isArray(db.users[bid].badges)) db.users[bid].badges = [];
+                    var badgeName = '월간 TOP' + (i + 1);
+                    if (db.users[bid].badges.indexOf(badgeName) === -1) {
+                        db.users[bid].badges.push(badgeName);
+                    }
+                }
+            }
         }
         say(msg, lines.join('\n'));
     }
@@ -1124,6 +1163,20 @@
         ) {
             return;
         }
+
+        // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
+        if (!Array.isArray(user.recentMsgs)) user.recentMsgs = [];
+        var floodCutoff = now - 10000;
+        var keptMsgs = [];
+        for (var fi = 0; fi < user.recentMsgs.length; fi++) {
+            if (user.recentMsgs[fi] >= floodCutoff) keptMsgs.push(user.recentMsgs[fi]);
+        }
+        user.recentMsgs = keptMsgs;
+        if (user.recentMsgs.length >= 8) {
+            user.lastMessageAt = now;
+            return;
+        }
+        user.recentMsgs.push(now);
 
         var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
             ? db.settings.expDailyCap : 0;
@@ -1212,7 +1265,9 @@
             timeSlots: {},
             streakDays: 0,
             lastStreakDate: '',
-            quizWrong: []
+            quizWrong: [],
+            badges: [],
+            recentMsgs: []
         };
 
         db.links[identity] = id;
@@ -1287,6 +1342,7 @@
             '\n📈 EXP : ' + user.totalExp +
             '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
             '\n🔥 연속 출석 ' + (user.streakDays || 0) + '일' +
+            '\n🏅 뱃지 : ' + ((user.badges && user.badges.length) ? user.badges.join(', ') : '없음') +
             '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
         );
     }
@@ -1963,6 +2019,61 @@
         say(msg, lines.join('\n'));
     }
 
+    function handleWrongQuiz(db, msg) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        var list = user.quizWrong || [];
+        if (list.length === 0) {
+            say(msg, '오답 노트가 비어 있어요. 틀린 문제가 쌓이면 !오답퀴즈 로 복습할 수 있어요.');
+            return;
+        }
+        var idx = Math.floor(Math.random() * list.length);
+        var entry = list[idx];
+        var room = quizRoomKey(msg);
+        if (!db.wrongQuizRooms || typeof db.wrongQuizRooms !== 'object') db.wrongQuizRooms = {};
+        db.wrongQuizRooms[room] = {
+            correct: String(entry.correct || ''),
+            question: String(entry.q || ''),
+            yours: String(entry.yours || '')
+        };
+        saveDb(db);
+        say(msg,
+            '[ 오답 퀴즈 ]\n' +
+            '문제: ' + (entry.q || '(문제 없음)') + '\n' +
+            '이 문제의 정답은 무엇일까요?\n' +
+            '!포기 로 정답 확인'
+        );
+    }
+
+    function handleWrongQuizAnswer(db, msg, answer) {
+        var room = quizRoomKey(msg);
+        var quiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (!quiz) return false;
+        var user = currentUser(db, msg);
+        if (!user) {
+            say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
+            return true;
+        }
+        if (normalizeSongAnswer(answer) === normalizeSongAnswer(quiz.correct)) {
+            // remove one matching entry from quizWrong
+            var list = user.quizWrong || [];
+            for (var i = list.length - 1; i >= 0; i--) {
+                if (String(list[i].correct || '') === quiz.correct &&
+                    String(list[i].q || '') === quiz.question) {
+                    list.splice(i, 1);
+                    break;
+                }
+            }
+            user.quizWrong = list;
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '정답입니다! 오답 노트에서 제거했어요.\n계속 복습: !오답퀴즈');
+            return true;
+        }
+        say(msg, '아쉽지만 정답이 아니에요. 다시 시도해 보세요!');
+        return true;
+    }
+
     function handleTodayHistory(msg) {
         var now = nowMs();
         var d = new Date(now + 9 * 3600000);
@@ -1977,6 +2088,14 @@
             }
         }
         if (!found) lines.push('오늘은 특별한 기록이 없어요.');
+        say(msg, lines.join('\n'));
+    }
+
+    function handleGlossary(db, msg) {
+        var lines = ['[ 팬 용어 사전 ]'];
+        for (var i = 0; i < GLOSSARY.length; i++) {
+            lines.push('· ' + GLOSSARY[i].term + ' — ' + GLOSSARY[i].desc);
+        }
         say(msg, lines.join('\n'));
     }
 
@@ -2015,6 +2134,23 @@
         }
         db.birthdayAnnouncedDate = today;
         say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
+    }
+
+    function announceEvents(db, msg) {
+        var today = kstDay(nowMs());
+        if (db.eventAnnouncedDate === today) return;
+        var d = new Date(nowMs() + 9 * 3600000);
+        var m = d.getUTCMonth() + 1;
+        var day = d.getUTCDate();
+        var texts = [];
+        for (var i = 0; i < HISTORY.length; i++) {
+            if (HISTORY[i].month === m && HISTORY[i].day === day) {
+                texts.push(HISTORY[i].text);
+            }
+        }
+        db.eventAnnouncedDate = today;
+        if (texts.length === 0) return;
+        say(msg, '📅 오늘의 fromis_9 역사\n· ' + texts.join('\n· '));
     }
 
     function checkTimetableReminder(db, msg) {
@@ -2236,6 +2372,9 @@
             '!멤버퀴즈 — 멤버 이름 맞히기',
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
+            '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
+            '!용어 — 팬 용어 사전',
+            '!시작 — 사용법 안내',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -2329,6 +2468,7 @@
 
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
+            announceEvents(db, msg);
             checkTimetableReminder(db, msg);
             announceMonthlyTop(db, msg);
             pruneCaches(db);
@@ -2368,7 +2508,21 @@
             db.messageCount = (db.messageCount || 0) + 1;
             if (db.messageCount >= 100) {
                 db.messageCount = 0;
-                say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                // 자동 백업 스냅샷 생성
+                var autoSnap = {
+                    users: db.users,
+                    links: db.links,
+                    songQuizScores: db.songQuizScores,
+                    memberQuizScores: db.memberQuizScores,
+                    chosungQuizScores: db.chosungQuizScores,
+                    joinLog: db.joinLog,
+                    roomExp: db.roomExp,
+                    settings: db.settings,
+                    dailyQuizScores: db.dailyQuizScores,
+                    at: nowMs()
+                };
+                db.backup = { at: nowMs(), json: JSON.stringify(autoSnap) };
+                say(msg, '💾 메시지가 100개 쌓였어요. 자동 백업을 저장했어요. !복원 으로 되돌릴 수 있어요.');
             }
 
             var slot = findSlot(text);
@@ -2386,6 +2540,10 @@
                 var dailyQuiz = db.dailyQuizRooms && db.dailyQuizRooms[room];
                 if (dailyQuiz && dailyQuiz.date === kstDay(nowMs())) {
                     if (handleDailyQuizAnswer(db, msg, text)) return;
+                }
+                var wrongQuiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+                if (wrongQuiz) {
+                    if (handleWrongQuizAnswer(db, msg, text)) return;
                 }
                 var activeQuiz = db.songQuizRooms && db.songQuizRooms[room];
                 if (!activeQuiz && handleEasterEgg(msg, text)) {
@@ -2501,6 +2659,16 @@
                     handleQuizWrongNotes(db, msg);
                     break;
 
+                case '오답퀴즈':
+                    handleWrongQuiz(db, msg);
+                    break;
+
+                case '용어':
+                case '사전':
+                case '용어사전':
+                    handleGlossary(db, msg);
+                    break;
+
                 case '레벨':
                     handleLevel(db, msg, args);
                     break;
@@ -2565,6 +2733,11 @@
 
                 case '상한':
                     handleCap(db, msg, args);
+                    break;
+
+                case '시작':
+                case '가이드':
+                    say(msg, usageText());
                     break;
 
                 case '사용법':
