@@ -1,13 +1,4 @@
-    function parseJoinLeave(text) {
-        var t = String(text || '').trim();
-        if (!t) return null;
-
-        // 마침표 하나만 허용합니다.
-        var core = t.replace(/[.。]$/, '').trim();
-        if (t !== core && t !== core + '.' && t !== core + '。') return null;
-
-        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
-            var item = JOIN_LEAVE_VERBS[i];
+OIN_LEAVE_VERBS[i];
             var v = item.v;
             if (core.length <= v.length) continue;
             if (core.slice(-v.length) !== v) continue;
@@ -228,6 +219,19 @@
         say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
     }
 
+    function handleBanList(db, msg) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        if (!db.banned || Object.keys(db.banned).length === 0) {
+            say(msg, '차단된 사용자가 없어요.');
+            return;
+        }
+        var ids = Object.keys(db.banned);
+        say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
+    }
+
     function handleBackup(db, msg) {
         var snapshot = {
             users: db.users,
@@ -371,4 +375,4 @@
         lines.push('회원 수: ' + userCount);
         lines.push('총 EXP: ' + totalExp);
         lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) lines.push('최�
+        if (topFav) lines.push('최다 최애: ' +

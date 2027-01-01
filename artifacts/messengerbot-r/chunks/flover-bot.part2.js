@@ -1,7 +1,4 @@
-��시', hour: 4, minute: 17 },
-        { code: '채영시', hour: 5, minute: 14 },
-        { code: '나경시', hour: 6, minute: 1 },
-        { code: '하영시', hour: 9, minute: 29 },
+�', hour: 9, minute: 29 },
         { code: '지선시', hour: 11, minute: 23 },
         { code: '규리시', hour: 12, minute: 27 },
         { code: '111', hour: 1, minute: 11 },
@@ -449,4 +446,18 @@
                 if (!Array.isArray(winner.badges)) winner.badges = [];
                 var badgeName = '월간 TOP' + (i + 1);
                 if (winner.badges.indexOf(badgeName) === -1) {
-                    winner.ba
+                    winner.badges.push(badgeName);
+                }
+            }
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    function addExp(user, amount) {
+        user.totalExp = Math.max(
+            0,
+            (user.totalExp || 0) + amount
+        );
+    }
+
+    function r

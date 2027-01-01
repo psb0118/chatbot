@@ -1,18 +1,4 @@
-dges.push(badgeName);
-                }
-            }
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    function addExp(user, amount) {
-        user.totalExp = Math.max(
-            0,
-            (user.totalExp || 0) + amount
-        );
-    }
-
-    function recordActivity(db, msg) {
+ecordActivity(db, msg) {
         var user = currentUser(db, msg);
 
         if (!user) return;
@@ -492,3 +478,13 @@ dges.push(badgeName);
         { v: '나갔습니다', kind: 'leave' }
     ].sort(function (a, b) { return b.v.length - a.v.length; });
 
+    function parseJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return null;
+
+        // 마침표 하나만 허용합니다.
+        var core = t.replace(/[.。]$/, '').trim();
+        if (t !== core && t !== core + '.' && t !== core + '。') return null;
+
+        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
+            var item = J

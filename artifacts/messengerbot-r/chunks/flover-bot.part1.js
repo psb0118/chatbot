@@ -1,4 +1,4 @@
-정보: ' + album.full + '\n이 앨범에 수록된 곡을 떠올려 보세요.';
+곡을 떠올려 보세요.';
         }
 
         if (stage === 2) {
@@ -341,4 +341,7 @@
         { code: '새롬시', hour: 1, minute: 7 },
         { code: '서연시', hour: 1, minute: 22 },
         { code: '지원시', hour: 3, minute: 20 },
-        { code: '지�
+        { code: '지헌시', hour: 4, minute: 17 },
+        { code: '채영시', hour: 5, minute: 14 },
+        { code: '나경시', hour: 6, minute: 1 },
+        { code: '하영�

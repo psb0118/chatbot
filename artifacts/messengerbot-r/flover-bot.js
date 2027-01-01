@@ -193,6 +193,7 @@
         '· !관리자 / !관리자확인 — 관리자 여부 확인',
         '· !강퇴 <번호> — 사용자 차단 (관리자)',
         '· !밴해제 <번호> — 차단 해제 (관리자)',
+        '· !밴목록 — 차단 목록 (관리자)',
         '· !시간확인 — 현재 KST 시간 확인',
         '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
         '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
@@ -1848,6 +1849,19 @@
         say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
     }
 
+    function handleBanList(db, msg) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        if (!db.banned || Object.keys(db.banned).length === 0) {
+            say(msg, '차단된 사용자가 없어요.');
+            return;
+        }
+        var ids = Object.keys(db.banned);
+        say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
+    }
+
     function handleBackup(db, msg) {
         var snapshot = {
             users: db.users,
@@ -2454,6 +2468,12 @@
 
         try {
 
+            // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
+            var earlyLinkedId = db.links[identityOf(msg)];
+            if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                return;
+            }
+
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
             checkTimetableReminder(db, msg);
@@ -2486,11 +2506,6 @@
             var registeredUser = currentUser(db, msg);
 
             if (!registeredUser && !signupMatch) {
-                return;
-            }
-
-            // 밴된 사용자는 무시합니다.
-            if (registeredUser && db.banned && db.banned[registeredUser.id]) {
                 return;
             }
 
@@ -2671,6 +2686,11 @@
 
                 case '밴해제':
                     handleUnban(db, msg, args);
+                    break;
+
+                case '밴목록':
+                case '밴리스트':
+                    handleBanList(db, msg);
                     break;
 
                 case '시공표':

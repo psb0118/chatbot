@@ -1,5 +1,4 @@
-앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
-            '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
+도 맞히기',
             '!멤버퀴즈 — 멤버 이름 맞히기',
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
@@ -95,6 +94,12 @@
 
         try {
 
+            // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
+            var earlyLinkedId = db.links[identityOf(msg)];
+            if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                return;
+            }
+
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
             checkTimetableReminder(db, msg);
@@ -127,11 +132,6 @@
             var registeredUser = currentUser(db, msg);
 
             if (!registeredUser && !signupMatch) {
-                return;
-            }
-
-            // 밴된 사용자는 무시합니다.
-            if (registeredUser && db.banned && db.banned[registeredUser.id]) {
                 return;
             }
 
@@ -312,6 +312,11 @@
 
                 case '밴해제':
                     handleUnban(db, msg, args);
+                    break;
+
+                case '밴목록':
+                case '밴리스트':
+                    handleBanList(db, msg);
                     break;
 
                 case '시공표':
