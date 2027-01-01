@@ -1,0 +1,211 @@
+"""fromis_9 팬봇 (Iris 버전)
+
+실행: python main.py <IRIS_URL>
+예:  python main.py 127.0.0.1:3000
+"""
+
+import sys
+import os
+import json
+import threading
+
+try:
+    from iris import Bot, ChatContext
+except ImportError:
+    raise SystemExit("irispy-client가 필요합니다: pip install irispy-client")
+
+IRIS_URL = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1:3000"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "data.json")
+
+ADMIN_USER_IDS = ["874728"]
+
+
+def load_db():
+    if os.path.exists(DB_PATH):
+        try:
+            with open(DB_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {
+        "users": {},
+        "links": {},
+        "banned": {},
+        "joinLog": {},
+        "roomExp": {},
+        "messageCount": 0,
+    }
+
+
+def save_db(db):
+    with open(DB_PATH, "w", encoding="utf-8") as f:
+        json.dump(db, f, ensure_ascii=False, indent=2)
+
+
+db = load_db()
+db_lock = threading.Lock()
+
+bot = Bot(IRIS_URL)
+
+
+def is_admin(user_id):
+    return str(user_id) in ADMIN_USER_IDS
+
+
+def uid_of(chat):
+    return str(chat.sender.id)
+
+
+@bot.on_event("message")
+def on_message(chat: ChatContext):
+    global db
+    with db_lock:
+        text = (getattr(chat.message, "msg", "") or "").strip()
+        if not text:
+            return
+
+        # 차단된 사용자는 무시합니다 (입퇴장 횟수는 new_member/del_member에서 집계).
+        if uid_of(chat) in db.get("banned", {}):
+            return
+
+        if text.startswith("!") or text.startswith("！"):
+            handle_command(chat, text)
+        else:
+            record_activity(chat)
+
+        save_db(db)
+
+
+def handle_command(chat, text):
+    body = text.lstrip("!！").strip()
+    if not body:
+        return
+    parts = body.split()
+    cmd = parts[0]
+    args = parts[1:]
+
+    if cmd in ("가입", "회원가입"):
+        handle_signup(chat)
+    elif cmd == "강퇴" and args:
+        handle_kick(chat, args[0])
+    elif cmd == "밴해제" and args:
+        handle_unban(chat, args[0])
+    elif cmd == "밴목록":
+        handle_banlist(chat)
+    elif cmd in ("사용법", "도움말", "명령어", "help"):
+        chat.reply(
+            "fromis_9 팬봇 (Iris)\n"
+            "!가입 — 가입\n"
+            "!강퇴 <번호> — 차단 + 강퇴 시도 (관리자)\n"
+            "!밴해제 <번호> — 차단 해제 (관리자)\n"
+            "!밴목록 — 차단 목록 (관리자)"
+        )
+    else:
+        chat.reply("알 수 없는 명령어예요: " + cmd)
+
+
+def handle_signup(chat):
+    uid = uid_of(chat)
+    if uid in db["users"]:
+        chat.reply("이미 가입되어 있어요.")
+        return
+    db["users"][uid] = {"name": chat.sender.name, "exp": 0, "level": 1}
+    db.setdefault("links", {})[uid] = uid
+    chat.reply("가입 완료! 환영합니다 " + (chat.sender.name or ""))
+
+
+def handle_kick(chat, target):
+    if not is_admin(chat.sender.id):
+        chat.reply("관리자만 사용할 수 있어요.")
+        return
+    target = target.strip()
+    db.setdefault("banned", {})[target] = True
+    save_db(db)
+    chat.reply("🚫 " + target + " 님을 차단했어요.")
+
+    # 실제 강퇴 시도 (Iris 서버가 지원하는 경우).
+    try:
+        import requests
+
+        endpoint = getattr(chat.api, "_endpoint", None) or getattr(chat.api, "iris_endpoint", None)
+        if not endpoint:
+            raise RuntimeError("endpoint 정보 없음")
+        url = str(endpoint).rstrip("/") + "/room/%s/kick" % chat.room.id
+        r = requests.post(url, json={"user_id": int(target)}, timeout=5)
+        if r.status_code < 300:
+            chat.reply("강퇴 요청을 보냈습니다.")
+        else:
+            chat.reply("강퇴 API 응답: " + str(r.status_code) + " " + r.text[:200])
+    except Exception as e:
+        chat.reply(
+            "이 Iris 서버에서는 실제 강퇴 API를 지원하지 않을 수 있어요.\n"
+            "소프트 밴(메시지 무시)만 적용되었습니다.\n오류: " + str(e)
+        )
+
+
+def handle_unban(chat, target):
+    if not is_admin(chat.sender.id):
+        chat.reply("관리자만 사용할 수 있어요.")
+        return
+    target = target.strip()
+    if target in db.get("banned", {}):
+        del db["banned"][target]
+        save_db(db)
+        chat.reply("✅ " + target + " 님의 차단을 해제했어요.")
+    else:
+        chat.reply("차단 목록에 없어요.")
+
+
+def handle_banlist(chat):
+    if not is_admin(chat.sender.id):
+        chat.reply("관리자만 사용할 수 있어요.")
+        return
+    banned = db.get("banned", {})
+    if not banned:
+        chat.reply("차단된 사용자가 없어요.")
+        return
+    ids = list(banned.keys())
+    chat.reply("🚫 차단 목록 (" + str(len(ids)) + "명)\n· " + "\n· ".join(ids))
+
+
+def record_activity(chat):
+    uid = uid_of(chat)
+    if uid not in db["users"]:
+        return
+    db["users"][uid]["exp"] = db["users"][uid].get("exp", 0) + 2
+
+
+@bot.on_event("new_member")
+def on_new_member(chat: ChatContext):
+    global db
+    with db_lock:
+        name = chat.sender.name or ""
+        room = str(chat.room.id)
+        db.setdefault("joinLog", {}).setdefault(room, {}).setdefault(
+            name, {"joins": 0, "leaves": 0}
+        )
+        db["joinLog"][room][name]["joins"] += 1
+        if uid_of(chat) not in db.get("banned", {}):
+            chat.reply("👋 " + name + "님이 들어왔습니다")
+        save_db(db)
+
+
+@bot.on_event("del_member")
+def on_del_member(chat: ChatContext):
+    global db
+    with db_lock:
+        name = chat.sender.name or ""
+        room = str(chat.room.id)
+        db.setdefault("joinLog", {}).setdefault(room, {}).setdefault(
+            name, {"joins": 0, "leaves": 0}
+        )
+        db["joinLog"][room][name]["leaves"] += 1
+        if uid_of(chat) not in db.get("banned", {}):
+            chat.reply("👋 " + name + "님이 나갔습니다")
+        save_db(db)
+
+
+if __name__ == "__main__":
+    print("Iris 팬봇 시작:", IRIS_URL)
+    bot.run()
