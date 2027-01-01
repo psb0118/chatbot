@@ -1,3 +1,7 @@
+        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
+            db.timetableReminded = { date: '', slot: -1 };
+        if (db.timetableReminded.date !== today) {
+            db.timetableReminded.date = today;
             db.timetableReminded.slot = -1;
         }
         for (var i = 0; i < TIMETABLE.length; i++) {
@@ -375,7 +379,3 @@
 
                 case '백업정보':
                     handleBackupInfo(db, msg);
-                    break;
-
-                case '상한':
-                    handleCap(db, msg, args);

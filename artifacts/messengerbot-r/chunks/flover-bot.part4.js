@@ -1,3 +1,7 @@
+            }
+            if (bad || names.length === 0) continue;
+
+            return { names: names, kind: item.kind };
         }
 
         return null;
@@ -375,7 +379,3 @@
         var now = nowMs();
         var hm = kstHourMinute(now);
         var today = kstDay(now);
-        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
-            db.timetableReminded = { date: '', slot: -1 };
-        if (db.timetableReminded.date !== today) {
-            db.timetableReminded.date = today;
