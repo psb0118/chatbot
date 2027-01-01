@@ -98,6 +98,46 @@ class SmokeTests(unittest.TestCase):
         main.handle_kick(chat, "123")
         self.assertTrue(any("관리자만" in r for r in chat.replies))
 
+    def test_daily_quiz_correct(self):
+        chat = FakeChat(uid="874728", text="2018-01-24")
+        dq = {"date": main.kst_day(), "q": "fromis_9 데뷔일은? (YYYY-MM-DD)", "a": "2018-01-24", "answered": []}
+        main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        res = main.handle_daily_quiz_answer(chat, "2018-01-24", dq, "874728")
+        self.assertTrue(res)
+        self.assertIn("874728", dq["answered"])
+        self.assertEqual(main.db["users"]["874728"]["exp"], 10)
+
+    def test_daily_quiz_wrong(self):
+        chat = FakeChat(uid="874728", text="wrong")
+        dq = {"date": main.kst_day(), "q": "fromis_9 데뷔일은? (YYYY-MM-DD)", "a": "2018-01-24", "answered": []}
+        main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        res = main.handle_daily_quiz_answer(chat, "wrong", dq, "874728")
+        self.assertTrue(res)
+        self.assertTrue(main.db["quizWrong"]["874728"])
+
+    def test_daily_quiz_already_answered(self):
+        dq = {"date": main.kst_day(), "q": "q", "a": "a", "answered": ["874728"]}
+        chat = FakeChat(uid="874728")
+        res = main.handle_daily_quiz_answer(chat, "a", dq, "874728")
+        self.assertFalse(res)
+
+    def test_banned_user_ignored(self):
+        uid = "777"
+        main.db["banned"] = {uid: True}
+        main.db["messageCount"] = 0
+        chat = FakeChat(uid=uid, text="hello")
+        main.on_message(chat)
+        self.assertEqual(chat.replies, [])
+        self.assertEqual(main.db["messageCount"], 0)
+
+    def test_timetable_match(self):
+        now = main.kst_now()
+        main.TIMETABLE = [(now.hour, now.minute, "m")]
+        chat = FakeChat(uid="874728")
+        main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        main.handle_time_check(chat, "874728")
+        self.assertTrue(any("적중" in r for r in chat.replies))
+
 
 if __name__ == "__main__":
     unittest.main()
