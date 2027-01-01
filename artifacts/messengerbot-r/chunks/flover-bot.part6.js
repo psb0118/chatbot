@@ -1,10 +1,3 @@
-
-                case '백업정보':
-                    handleBackupInfo(db, msg);
-                    break;
-
-                case '상한':
-                    handleCap(db, msg, args);
                     break;
 
                 case '사용법':

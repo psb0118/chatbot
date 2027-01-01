@@ -337,13 +337,6 @@
     function handleProfile(db, msg, args) {
         var name = args.join(' ').trim();
         var member = matchMember(name);
-        if (!member && name) member = null;
-        if (!member) {
-            // 이름을 못 찾으면 인자 그대로 시도
-            for (var i = 0; i < MEMBERS.length; i++) {
-                if (MEMBERS[i].indexOf(name) >= 0) { member = MEMBERS[i]; break; }
-            }
-        }
         if (!member) {
             say(msg, '멤버를 찾을 수 없어요.\n' + MEMBERS.join(', '));
             return;
@@ -379,3 +372,10 @@
     }
 
     function checkTimetableReminder(db, msg) {
+        var now = nowMs();
+        var hm = kstHourMinute(now);
+        var today = kstDay(now);
+        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
+            db.timetableReminded = { date: '', slot: -1 };
+        if (db.timetableReminded.date !== today) {
+            db.timetableReminded.date = today;
