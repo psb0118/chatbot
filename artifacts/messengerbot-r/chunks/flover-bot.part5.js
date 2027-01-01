@@ -258,11 +258,11 @@
             return true;
         }
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
-        var user = db.users[userId];
         if (user.dailyQuizDate === today) {
             say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
             delete db.dailyQuizRooms[room];

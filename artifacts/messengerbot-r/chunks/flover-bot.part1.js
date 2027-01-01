@@ -190,7 +190,8 @@
         if (!quiz) return false;
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
@@ -214,7 +215,7 @@
             if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
             if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
-            addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
+            addExp(user, quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
             saveDb(db);
             var ans = getQuizAnswerFromQuiz(quiz);
