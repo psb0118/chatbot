@@ -1162,7 +1162,7 @@
             var parts = nameMatch[1].trim().split(/[,、·]/);
             for (var p = 0; p < parts.length; p++) {
                 var n = parts[p].trim().replace(/님\s*$/, '').trim();
-                if (!n || /\s/.test(n)) { bad = true; break; }
+                if (!n) { bad = true; break; }
                 if (names.indexOf(n) < 0) names.push(n);
             }
             if (bad || names.length === 0) continue;
