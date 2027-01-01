@@ -1,3 +1,5 @@
+        }
+        return arr.join('');
     }
 
     function chosungOf(text) {
@@ -377,5 +379,3 @@
         var exact = null;
         var partial = [];
 
-        for (var i = 0; i < MEMBERS.length; i++) {
-            var flat = MEMBERS[i]

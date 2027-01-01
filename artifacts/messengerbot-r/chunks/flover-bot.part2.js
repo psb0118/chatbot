@@ -1,3 +1,5 @@
+        for (var i = 0; i < MEMBERS.length; i++) {
+            var flat = MEMBERS[i]
                 .replace(/\s/g, '')
                 .toLowerCase();
 
@@ -86,7 +88,12 @@
             timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
-            timeBypassActive: false
+            timeBypassActive: false,
+            messageCount: 0,
+            dailyQuizRooms: {},
+            dailyQuizScores: {},
+            lastMonthAnnounced: '',
+            adminAlerts: []
         };
     }
 
@@ -203,6 +210,19 @@
 
         db.timeBypassActive = raw.timeBypassActive === true;
 
+        db.messageCount = typeof raw.messageCount === 'number' ? raw.messageCount : 0;
+
+        db.dailyQuizRooms = raw.dailyQuizRooms && typeof raw.dailyQuizRooms === 'object'
+            ? raw.dailyQuizRooms : {};
+
+        db.dailyQuizScores = raw.dailyQuizScores && typeof raw.dailyQuizScores === 'object'
+            ? raw.dailyQuizScores : {};
+
+        db.lastMonthAnnounced = typeof raw.lastMonthAnnounced === 'string'
+            ? raw.lastMonthAnnounced : '';
+
+        db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
+
         return db;
     }
 
@@ -260,6 +280,67 @@
         return user;
     }
 
+    var CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+    function pruneCaches(db) {
+        var now = nowMs();
+        var cutoff = now - CACHE_TTL_MS;
+
+        // 입퇴장 후보: 30일 지난 항목 제거 (문자열/객체 모두 지원)
+        if (Array.isArray(db.unmatchedJoinLeave)) {
+            var kept = [];
+            for (var i = 0; i < db.unmatchedJoinLeave.length; i++) {
+                var e = db.unmatchedJoinLeave[i];
+                var at = (typeof e === 'object' && e) ? (e.at || 0) : now;
+                if (at === 0 || at >= cutoff) kept.push(e);
+            }
+            db.unmatchedJoinLeave = kept;
+        }
+
+        // 오답 노트: 30일 지난 항목 제거
+        for (var id in db.users || {}) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            var u = db.users[id];
+            if (!u || !Array.isArray(u.quizWrong)) continue;
+            var kq = [];
+            for (var q = 0; q < u.quizWrong.length; q++) {
+                var w = u.quizWrong[q];
+                var wat = (w && typeof w.at === 'number') ? w.at : now;
+                if (wat >= cutoff) kq.push(w);
+            }
+            u.quizWrong = kq;
+        }
+    }
+
+    function currentWeekKey() {
+        var d = new Date(nowMs() + 9 * 3600000);
+        var jan1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        var days = Math.floor((d.getTime() - jan1.getTime()) / 86400000);
+        var week = Math.floor((days + jan1.getUTCDay()) / 7);
+        return d.getUTCFullYear() + '-W' + week;
+    }
+
+    function announceMonthlyTop(db, msg) {
+        var d = new Date(nowMs() + 9 * 3600000);
+        var key = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
+        if (db.lastMonthAnnounced === key) return;
+        db.lastMonthAnnounced = key;
+        var rows = [];
+        for (var id in db.users || {}) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            var u = db.users[id];
+            if (!u) continue;
+            rows.push({ name: u.name, exp: u.totalExp || 0 });
+        }
+        rows.sort(function (a, b) { return b.exp - a.exp; });
+        if (rows.length < 3) return;
+        var lines = ['🏆 이번 달 EXP 상위 3명'];
+        for (var i = 0; i < 3; i++) {
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+        }
+        say(msg, lines.join('\n'));
+    }
+
     function addExp(user, amount) {
         user.totalExp = Math.max(
             0,
@@ -298,84 +379,3 @@
         }
 
         if (roomCap > 0) {
-            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
-            var room = quizRoomKey(msg);
-            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
-                db.roomExp[room] = {};
-            if (db.roomExp[room].date !== day) {
-                db.roomExp[room] = { date: day, amount: 0 };
-            }
-            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
-                return;
-            }
-            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
-        }
-
-        var today = day;
-        if (user.lastStreakDate !== today) {
-            var yesterday = kstDay(now - 86400000);
-            if (user.lastStreakDate === yesterday) {
-                user.streakDays = (user.streakDays || 0) + 1;
-            } else {
-                user.streakDays = 1;
-            }
-            user.lastStreakDate = today;
-        }
-
-        user.lastMessageAt = now;
-        addExp(user, CONFIG.EXP_PER_MESSAGE);
-        if (cap > 0) {
-            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
-        }
-    }
-
-    // =========================================================
-    // SIGN UP
-    // =========================================================
-
-    function handleSignUp(db, msg) {
-        var identity = identityOf(msg);
-        var linked = db.links[identity];
-
-        if (linked && db.users[linked]) {
-            say(
-                msg,
-                '🎉 이미 가입한 회원이에요 🍀\n👤 이름 : ' + db.users[linked].name +
-                '\n🆔 회원번호 : ' + linked
-            );
-            return;
-        }
-
-        var name = displayNameOf(msg);
-
-        if (!name || name === '알수없음') {
-            say(msg, '닉네임을 읽을 수 없어요.');
-            return;
-        }
-
-        if (name.length > CONFIG.NAME_MAX) {
-            name = name.slice(0, CONFIG.NAME_MAX);
-        }
-
-        var id = makeMemberId(db);
-
-        db.users[id] = {
-            name: name,
-            fav: '',
-            since: '',
-            totalExp: 0,
-            lastMessageAt: 0,
-            timeSlots: {},
-            streakDays: 0,
-            lastStreakDate: '',
-            quizWrong: []
-        };
-
-        db.links[identity] = id;
-
-        saveDb(db);
-
-        say(
-            msg,
-            '🎉 회원가입 완료 🍀\n👤 이름 : ' + name +
-            '\n🆔 회원번호 : ' + id

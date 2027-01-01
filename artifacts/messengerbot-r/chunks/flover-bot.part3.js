@@ -1,3 +1,84 @@
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        var today = day;
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }
+
+        user.lastMessageAt = now;
+        addExp(user, CONFIG.EXP_PER_MESSAGE);
+        if (cap > 0) {
+            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
+        }
+    }
+
+    // =========================================================
+    // SIGN UP
+    // =========================================================
+
+    function handleSignUp(db, msg) {
+        var identity = identityOf(msg);
+        var linked = db.links[identity];
+
+        if (linked && db.users[linked]) {
+            say(
+                msg,
+                '🎉 이미 가입한 회원이에요 🍀\n👤 이름 : ' + db.users[linked].name +
+                '\n🆔 회원번호 : ' + linked
+            );
+            return;
+        }
+
+        var name = displayNameOf(msg);
+
+        if (!name || name === '알수없음') {
+            say(msg, '닉네임을 읽을 수 없어요.');
+            return;
+        }
+
+        if (name.length > CONFIG.NAME_MAX) {
+            name = name.slice(0, CONFIG.NAME_MAX);
+        }
+
+        var id = makeMemberId(db);
+
+        db.users[id] = {
+            name: name,
+            fav: '',
+            since: '',
+            totalExp: 0,
+            lastMessageAt: 0,
+            timeSlots: {},
+            streakDays: 0,
+            lastStreakDate: '',
+            quizWrong: []
+        };
+
+        db.links[identity] = id;
+
+        saveDb(db);
+
+        say(
+            msg,
+            '🎉 회원가입 완료 🍀\n👤 이름 : ' + name +
+            '\n🆔 회원번호 : ' + id
         );
     }
 
@@ -298,84 +379,3 @@
             '⏳ 시공표 적중!\n' +
             slot.code +
             ' +' + CONFIG.TIMETABLE_EXP + ' EXP\n' +
-            '📈 Lv.' + levelForExp(user.totalExp) +
-            ' · ' + user.totalExp + ' EXP'
-        );
-    }
-
-    function handleTimetable(msg) {
-        var lines = [
-            '[ 시공표 ]',
-            '한국 시간 기준 · 칸마다 하루 한 번',
-            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
-        ];
-
-        for (var i = 0; i < TIMETABLE.length; i++) {
-            lines.push(
-                '· ' + TIMETABLE[i].code +
-                ' — ' + timeText(TIMETABLE[i])
-            );
-        }
-
-        say(msg, lines.join('\n'));
-    }
-
-    function handleTimeCheck(msg) {
-        var now = nowMs();
-        say(msg,
-            '[ 시간 확인 ]\n' +
-            '현재 KST: ' + formatKst(now) + '\n' +
-            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
-        );
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    // =========================================================
-    // JOIN / LEAVE (입장 / 퇴장)
-    // =========================================================
-
-    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
-    var JOIN_LEAVE_VERBS = [
-        { v: '채팅방을 나갔습니다', kind: 'leave' },
-        { v: '방을 나갔습니다', kind: 'leave' },
-        { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: 'leave' },
-        { v: '추방되었습니다', kind: 'leave' },
-        { v: '참여했습니다', kind: 'join' },
-        { v: '입장했습니다', kind: 'join' },
-        { v: '퇴장했습니다', kind: 'leave' },
-        { v: '들어왔습니다', kind: 'join' },
-        { v: '나갔습니다', kind: 'leave' }
-    ].sort(function (a, b) { return b.v.length - a.v.length; });
-
-    function parseJoinLeave(text) {
-        var t = String(text || '').trim();
-        if (!t) return null;
-
-        // 마침표 하나만 허용합니다.
-        var core = t.replace(/[.。]$/, '').trim();
-        if (t !== core && t !== core + '.' && t !== core + '。') return null;
-
-        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
-            var item = JOIN_LEAVE_VERBS[i];
-            var v = item.v;
-            if (core.length <= v.length) continue;
-            if (core.slice(-v.length) !== v) continue;
-
-            var nameMatch = core.slice(0, core.length - v.length).trim()
-                .match(/^(.+)\s*님(?:이)?\s*$/);
-            if (!nameMatch) continue;
-
-            var names = [];
-            var bad = false;
-            var parts = nameMatch[1].trim().split(/[,、·]/);
-            for (var p = 0; p < parts.length; p++) {
-                var n = parts[p].trim().replace(/님\s*$/, '').trim();
-                if (!n) { bad = true; break; }
-                if (names.indexOf(n) < 0) names.push(n);
-            }
-            if (bad || names.length === 0) continue;
-

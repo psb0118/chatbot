@@ -1,3 +1,84 @@
+            '📈 Lv.' + levelForExp(user.totalExp) +
+            ' · ' + user.totalExp + ' EXP'
+        );
+    }
+
+    function handleTimetable(msg) {
+        var lines = [
+            '[ 시공표 ]',
+            '한국 시간 기준 · 칸마다 하루 한 번',
+            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
+        ];
+
+        for (var i = 0; i < TIMETABLE.length; i++) {
+            lines.push(
+                '· ' + TIMETABLE[i].code +
+                ' — ' + timeText(TIMETABLE[i])
+            );
+        }
+
+        say(msg, lines.join('\n'));
+    }
+
+    function handleTimeCheck(msg) {
+        var now = nowMs();
+        say(msg,
+            '[ 시간 확인 ]\n' +
+            '현재 KST: ' + formatKst(now) + '\n' +
+            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
+        );
+    }
+
+    // =========================================================
+    // LEVEL
+    // =========================================================
+
+    // =========================================================
+    // JOIN / LEAVE (입장 / 퇴장)
+    // =========================================================
+
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
+        { v: '추방되었습니다', kind: 'leave' },
+        { v: '참여했습니다', kind: 'join' },
+        { v: '입장했습니다', kind: 'join' },
+        { v: '퇴장했습니다', kind: 'leave' },
+        { v: '들어왔습니다', kind: 'join' },
+        { v: '나갔습니다', kind: 'leave' }
+    ].sort(function (a, b) { return b.v.length - a.v.length; });
+
+    function parseJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return null;
+
+        // 마침표 하나만 허용합니다.
+        var core = t.replace(/[.。]$/, '').trim();
+        if (t !== core && t !== core + '.' && t !== core + '。') return null;
+
+        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
+            var item = JOIN_LEAVE_VERBS[i];
+            var v = item.v;
+            if (core.length <= v.length) continue;
+            if (core.slice(-v.length) !== v) continue;
+
+            var nameMatch = core.slice(0, core.length - v.length).trim()
+                .match(/^(.+)\s*님(?:이)?\s*$/);
+            if (!nameMatch) continue;
+
+            var names = [];
+            var bad = false;
+            var parts = nameMatch[1].trim().split(/[,、·]/);
+            for (var p = 0; p < parts.length; p++) {
+                var n = parts[p].trim().replace(/님\s*$/, '').trim();
+                if (!n) { bad = true; break; }
+                if (names.indexOf(n) < 0) names.push(n);
+            }
+            if (bad || names.length === 0) continue;
+
             return { names: names, kind: item.kind };
         }
 
@@ -19,11 +100,19 @@
     function recordUnmatchedJoinLeave(db, text) {
         if (!db.unmatchedJoinLeave || !Array.isArray(db.unmatchedJoinLeave))
             db.unmatchedJoinLeave = [];
-        if (db.unmatchedJoinLeave.indexOf(text) >= 0) return;
-        db.unmatchedJoinLeave.push(text);
+        for (var i = 0; i < db.unmatchedJoinLeave.length; i++) {
+            var e = db.unmatchedJoinLeave[i];
+            var t = (typeof e === 'string') ? e : (e && e.text);
+            if (t === text) return;
+        }
+        db.unmatchedJoinLeave.push({ text: text, at: nowMs() });
         if (db.unmatchedJoinLeave.length > 50) {
             db.unmatchedJoinLeave = db.unmatchedJoinLeave.slice(-50);
         }
+    }
+
+    function unmatchedText(e) {
+        return (typeof e === 'string') ? e : (e && e.text) || '';
     }
 
 
@@ -131,7 +220,7 @@
         }
         var lines = ['[ 집계되지 않은 후보 ]'];
         for (var i = 0; i < list.length && i < 30; i++) {
-            lines.push((i + 1) + '. ' + list[i]);
+            lines.push((i + 1) + '. ' + unmatchedText(list[i]));
         }
         say(msg, lines.join('\n'));
     }
@@ -151,6 +240,14 @@
         lines.push('등록된 관리자 수: ' + ((CONFIG.ADMIN_USER_IDS || []).length));
         if (!isAdmin) {
             lines.push('!정보 로 회원번호를 확인한 뒤 ADMIN_USER_IDS 배열에 추가하세요.');
+        }
+        var alerts = db.adminAlerts || [];
+        if (alerts.length > 0) {
+            lines.push('');
+            lines.push('[ 최근 알림 ]');
+            for (var ai = Math.max(0, alerts.length - 5); ai < alerts.length; ai++) {
+                lines.push('· ' + alerts[ai]);
+            }
         }
         say(msg, lines.join('\n'));
     }
@@ -282,100 +379,3 @@
                 joinCount += (rlog[n].joins || 0);
                 leaveCount += (rlog[n].leaves || 0);
             }
-        }
-        var favCounts = {};
-        for (var id2 in db.users) {
-            if (!db.users.hasOwnProperty(id2)) continue;
-            var u2 = db.users[id2];
-            if (u2 && u2.fav) favCounts[u2.fav] = (favCounts[u2.fav] || 0) + 1;
-        }
-        var topFav = '';
-        var topFavCount = 0;
-        for (var f in favCounts) {
-            if (favCounts[f] > topFavCount) { topFav = f; topFavCount = favCounts[f]; }
-        }
-        var lines = ['[ 방/전체 통계 ]'];
-        lines.push('회원 수: ' + userCount);
-        lines.push('총 EXP: ' + totalExp);
-        lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
-        say(msg, lines.join('\n'));
-    }
-
-    function handleQuizWrongNotes(db, msg) {
-        var user = needUser(db, msg);
-        if (!user) return;
-        var list = user.quizWrong || [];
-        if (list.length === 0) {
-            say(msg, '오답 노트가 비어 있어요.');
-            return;
-        }
-        var lines = ['[ 오답 노트 ]'];
-        for (var i = 0; i < list.length && i < 10; i++) {
-            var e = list[i];
-            lines.push((i + 1) + '. 정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    function handleTodayHistory(msg) {
-        var now = nowMs();
-        var d = new Date(now + 9 * 3600000);
-        var m = d.getUTCMonth() + 1;
-        var day = d.getUTCDate();
-        var lines = ['[ 오늘의 fromis_9 역사 ]'];
-        var found = false;
-        for (var i = 0; i < HISTORY.length; i++) {
-            if (HISTORY[i].month === m && HISTORY[i].day === day) {
-                lines.push('· ' + HISTORY[i].text);
-                found = true;
-            }
-        }
-        if (!found) lines.push('오늘은 특별한 기록이 없어요.');
-        say(msg, lines.join('\n'));
-    }
-
-    function handleProfile(db, msg, args) {
-        var name = args.join(' ').trim();
-        var member = matchMember(name);
-        if (!member) {
-            say(msg, '멤버를 찾을 수 없어요.\n' + MEMBERS.join(', '));
-            return;
-        }
-        var bd = null;
-        for (var b = 0; b < BIRTHDAYS.length; b++) {
-            if (BIRTHDAYS[b].name === member) { bd = BIRTHDAYS[b]; break; }
-        }
-        var lines = ['[ ' + member + ' 프로필 ]'];
-        if (bd) lines.push('🎂 생일: ' + bd.month + '월 ' + bd.day + '일');
-        lines.push('🎤 포지션: ' + (POSITIONS[member] || '정보 없음'));
-        say(msg, lines.join('\n'));
-    }
-
-    function announceBirthdays(db, msg) {
-        var today = kstDay(nowMs());
-        if (db.birthdayAnnouncedDate === today) return;
-        var d = new Date(nowMs() + 9 * 3600000);
-        var m = d.getUTCMonth() + 1;
-        var day = d.getUTCDate();
-        var names = [];
-        for (var i = 0; i < BIRTHDAYS.length; i++) {
-            if (BIRTHDAYS[i].month === m && BIRTHDAYS[i].day === day) {
-                names.push(BIRTHDAYS[i].name);
-            }
-        }
-        if (names.length === 0) {
-            db.birthdayAnnouncedDate = today;
-            return;
-        }
-        db.birthdayAnnouncedDate = today;
-        say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
-    }
-
-    function checkTimetableReminder(db, msg) {
-        var now = nowMs();
-        var hm = kstHourMinute(now);
-        var today = kstDay(now);
-        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
-            db.timetableReminded = { date: '', slot: -1 };
-        if (db.timetableReminded.date !== today) {
