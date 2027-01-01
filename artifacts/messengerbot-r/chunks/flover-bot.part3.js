@@ -266,6 +266,11 @@
             hm.hour !== slot.hour ||
             hm.minute !== slot.minute
         )) {
+            say(
+                msg,
+                '⏰ 지금은 ' + pad2(hm.hour) + ':' + pad2(hm.minute) + ' (KST) 이에요.\n' +
+                slot.code + ' 시공표는 ' + timeText(slot) + ' 에만 적중해요.'
+            );
             return;
         }
 
@@ -374,8 +379,3 @@
             if (bad || names.length === 0) continue;
 
             return { names: names, kind: item.kind };
-        }
-
-        return null;
-    }
-

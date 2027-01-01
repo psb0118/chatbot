@@ -1,3 +1,8 @@
+        var now = nowMs();
+        var hm = kstHourMinute(now);
+        var today = kstDay(now);
+        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
+            db.timetableReminded = { date: '', slot: -1 };
         if (db.timetableReminded.date !== today) {
             db.timetableReminded.date = today;
             db.timetableReminded.slot = -1;
@@ -374,8 +379,3 @@
                 case '복원':
                     handleRestore(db, msg);
                     break;
-
-                case '백업정보':
-                    handleBackupInfo(db, msg);
-                    break;
-

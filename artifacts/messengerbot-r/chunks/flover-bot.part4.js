@@ -1,3 +1,8 @@
+        }
+
+        return null;
+    }
+
     function looksLikeJoinLeave(text) {
         var t = String(text || '').trim();
         if (!t) return false;
@@ -374,8 +379,3 @@
     }
 
     function checkTimetableReminder(db, msg) {
-        var now = nowMs();
-        var hm = kstHourMinute(now);
-        var today = kstDay(now);
-        if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
-            db.timetableReminded = { date: '', slot: -1 };
