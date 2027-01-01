@@ -1,8 +1,4 @@
-�� 보세요.';
-        }
-
-        if (stage === 2) {
-            return '곡 제목 구성 힌트: ' + getSongTitleProfile(song);
+  return '곡 제목 구성 힌트: ' + getSongTitleProfile(song);
         }
 
         return '더 이상 제공할 정보 힌트가 없어요.\n정답을 입력하거나 !포기로 정답을 확인해 주세요.';
@@ -345,4 +341,6 @@
         { code: '채영시', hour: 5, minute: 14 },
         { code: '나경시', hour: 6, minute: 1 },
         { code: '하영시', hour: 9, minute: 29 },
- 
+        { code: '지선시', hour: 11, minute: 23 },
+        { code: '규리시', hour: 12, minute: 27 },
+        { code: '111', 

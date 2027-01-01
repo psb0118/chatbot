@@ -1,8 +1,4 @@
-� 발매 연도 맞히기',
-            '!멤버퀴즈 — 멤버 이름 맞히기',
-            '!초성퀴즈 — 노래 제목 초성 맞히기',
-            '!오답노트 — 틀린 퀴즈 복습',
-            '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
+틀린 문제로 복습 퀴즈',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -97,6 +93,12 @@
             // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
             var earlyLinkedId = db.links[identityOf(msg)];
             if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                // 입퇴장 횟수는 계속 집계합니다 (메시지만 무시).
+                var jlBanned = parseJoinLeave(text);
+                if (jlBanned) {
+                    handleJoinLeave(db, msg, jlBanned.names, jlBanned.kind, true);
+                }
+                saveDb(db);
                 return;
             }
 

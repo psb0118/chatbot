@@ -1684,7 +1684,7 @@
     }
 
 
-    function handleJoinLeave(db, msg, names, kind) {
+    function handleJoinLeave(db, msg, names, kind, silent) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
         if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
@@ -1704,20 +1704,24 @@
                     ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
                     : '';
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 들어왔습니다 ' +
+                        '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
+                        welcome
+                    );
+                }
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 나갔습니다 ' +
+                        '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                    );
+                }
             }
         }
     }
@@ -2475,6 +2479,12 @@
             // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
             var earlyLinkedId = db.links[identityOf(msg)];
             if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                // 입퇴장 횟수는 계속 집계합니다 (메시지만 무시).
+                var jlBanned = parseJoinLeave(text);
+                if (jlBanned) {
+                    handleJoinLeave(db, msg, jlBanned.names, jlBanned.kind, true);
+                }
+                saveDb(db);
                 return;
             }
 

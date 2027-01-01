@@ -1,9 +1,4 @@
-    if (core.length <= v.length) continue;
-            if (core.slice(-v.length) !== v) continue;
-
-            var nameMatch = core.slice(0, core.length - v.length).trim()
-                .match(/^(.+)\s*님(?:이)?\s*$/);
-            if (!nameMatch) continue;
+nue;
 
             var names = [];
             var bad = false;
@@ -52,7 +47,7 @@
     }
 
 
-    function handleJoinLeave(db, msg, names, kind) {
+    function handleJoinLeave(db, msg, names, kind, silent) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
         if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
@@ -72,20 +67,24 @@
                     ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
                     : '';
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 들어왔습니다 ' +
+                        '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
+                        welcome
+                    );
+                }
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 나갔습니다 ' +
+                        '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                    );
+                }
             }
         }
     }
@@ -377,4 +376,9 @@
         lines.push('회원 수: ' + userCount);
         lines.push('총 EXP: ' + totalExp);
         lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) line
+        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
+
+        // 방별 활동 비교
+        var roomRows = [];
+        for (var rr in log) {
+            if

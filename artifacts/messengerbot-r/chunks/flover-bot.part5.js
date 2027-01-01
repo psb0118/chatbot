@@ -1,9 +1,4 @@
-s.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
-
-        // 방별 활동 비교
-        var roomRows = [];
-        for (var rr in log) {
-            if (!log.hasOwnProperty(rr)) continue;
+ (!log.hasOwnProperty(rr)) continue;
             var rlog2 = log[rr];
             var rj = 0, rl = 0;
             for (var rn in rlog2) {
@@ -365,4 +360,8 @@ s.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
             '!추천곡 — 랜덤 추천곡',
             '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
             '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
-            '!연도퀴즈 — 앨범을 보�
+            '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
+            '!멤버퀴즈 — 멤버 이름 맞히기',
+            '!초성퀴즈 — 노래 제목 초성 맞히기',
+            '!오답노트 — 틀린 퀴즈 복습',
+            '!오답퀴즈 — 

@@ -1,14 +1,4 @@
-= currentUser(db, msg);
-
-        if (!user) return;
-
-        var now = nowMs();
-
-        if (
-            now - (user.lastMessageAt || 0) <
-            CONFIG.MESSAGE_COOLDOWN_MS
-        ) {
-            return;
+           return;
         }
 
         // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
@@ -488,4 +478,9 @@
         for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
             var item = JOIN_LEAVE_VERBS[i];
             var v = item.v;
-        
+            if (core.length <= v.length) continue;
+            if (core.slice(-v.length) !== v) continue;
+
+            var nameMatch = core.slice(0, core.length - v.length).trim()
+                .match(/^(.+)\s*님(?:이)?\s*$/);
+            if (!nameMatch) conti

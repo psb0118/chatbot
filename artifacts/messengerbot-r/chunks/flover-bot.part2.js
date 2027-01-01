@@ -1,6 +1,4 @@
-       { code: '지선시', hour: 11, minute: 23 },
-        { code: '규리시', hour: 12, minute: 27 },
-        { code: '111', hour: 1, minute: 11 },
+hour: 1, minute: 11 },
         { code: '222', hour: 2, minute: 22 },
         { code: '333', hour: 3, minute: 33 },
         { code: '444', hour: 4, minute: 44 },
@@ -460,4 +458,14 @@
     }
 
     function recordActivity(db, msg) {
-        var user 
+        var user = currentUser(db, msg);
+
+        if (!user) return;
+
+        var now = nowMs();
+
+        if (
+            now - (user.lastMessageAt || 0) <
+            CONFIG.MESSAGE_COOLDOWN_MS
+        ) {
+ 
