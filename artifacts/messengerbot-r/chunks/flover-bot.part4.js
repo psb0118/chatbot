@@ -1,3 +1,9 @@
+            say(msg, '⏳ 〈' + slot.code + '〉 ' + period + ' 은 오늘 이미 받았어요.\n' +
+                slotBothText(slot) + ' 중 반대 시간대에 다시 받을 수 있어요 🍀');
+            return;
+        }
+
+        rec[period] = true;
         user.timeSlots[slot.code] = rec;
         addExp(user, CONFIG.TIMETABLE_EXP);
         saveDb(db);
@@ -173,16 +179,7 @@
             if (kind === 'join') {
                 rec.joins = (rec.joins || 0) + 1;
 
-                var welcome = rec.joins === 1
-                    ? '\n🍀 안녕하세요! 어서 오세요.\n이곳에서 즐겁고 좋은 시간 보내세요!\n공지사항도 꼭 확인해 주세요.'
-                    : '';
-
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                say(msg, '🍀 안녕하세요! 어서 오세요.');
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
@@ -391,3 +388,5 @@
             db.settings = { expDailyCap: 0, expRoomCap: 0 };
         var sub = args[0];
         var n = parseInt(args[1], 10);
+        if (sub === '일일') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
