@@ -1,4 +1,3 @@
-        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
         return 'n:' + name;
     }
 
@@ -456,3 +455,4 @@
         var key = currentMonthKey();
         var room = quizRoomKey(msg);
         if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
+            db.lastMonthAnnounced = {};
