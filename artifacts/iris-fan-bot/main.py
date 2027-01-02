@@ -249,16 +249,24 @@ def on_message(chat: ChatContext):
             handle_command(chat, text, uid)
         else:
             room = safe_room_id(chat)
+            daily_wrong = False
             dq = db.setdefault("dailyQuizRooms", {}).get(room)
             if dq and dq.get("date") == kst_day():
-                if handle_daily_quiz_answer(chat, text, dq, uid):
+                daily_result = handle_daily_quiz_answer(chat, text, dq, uid)
+                if daily_result is True:
                     save_db(db)
                     return
+                if daily_result == "wrong":
+                    daily_wrong = True
             wq = db.setdefault("wrongQuizRooms", {}).get(room)
             if wq:
                 if handle_wrong_quiz_answer(chat, text, wq, room):
                     save_db(db)
                     return
+            if daily_wrong:
+                handle_daily_quiz_wrong(chat, dq, uid)
+                save_db(db)
+                return
             record_activity(uid)
 
         # 메시지 카운트
@@ -418,12 +426,16 @@ def handle_daily_quiz_answer(chat, text, dq, uid):
             db["users"][uid]["level"] = level_of(db["users"][uid]["exp"])
         chat.reply("정답! +10점")
         return True
+    # 다른 퀴즈(오답퀴즈)가 이 답을 처리할 수 있게 넘깁니다.
+    return "wrong"
+
+
+def handle_daily_quiz_wrong(chat, dq, uid):
     # 오답 노트 저장 + 힌트
     db.setdefault("quizWrong", {}).setdefault(uid, [])
     db["quizWrong"][uid].append({"q": dq["q"], "a": dq["a"]})
     a = str(dq.get("a", ""))
     chat.reply("오답. 정답은 " + a + "\n힌트: 첫 글자 '" + (a[:1] or "?") + "'")
-    return True
 
 
 # ---- 오답노트 ----

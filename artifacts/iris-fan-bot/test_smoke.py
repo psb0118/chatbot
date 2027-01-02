@@ -117,8 +117,33 @@ class SmokeTests(unittest.TestCase):
         dq = {"date": main.kst_day(), "q": "fromis_9 데뷔일은? (YYYY-MM-DD)", "a": "2018-01-24", "answered": []}
         main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
         res = main.handle_daily_quiz_answer(chat, "wrong", dq, "874728")
-        self.assertTrue(res)
+        self.assertEqual(res, "wrong")
+        self.assertFalse(main.db.get("quizWrong", {}).get("874728"))
+        main.handle_daily_quiz_wrong(chat, dq, "874728")
         self.assertTrue(main.db["quizWrong"]["874728"])
+        self.assertTrue(any("오답" in r for r in chat.replies))
+
+    def test_daily_quiz_wrong_does_not_block_wrong_quiz(self):
+        uid = "874728"
+        room = "r1"
+        main.db["users"] = {uid: {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        main.db["dailyQuizRooms"] = {room: {"date": main.kst_day(), "q": "D", "a": "daily-answer", "answered": []}}
+        main.db["wrongQuizRooms"] = {room: {"q": "W", "a": "wrong-answer"}}
+        chat = FakeChat(uid=uid, name="t", room=room, text="wrong-answer")
+        main.on_message(chat)
+        self.assertTrue(any("정답!" in r for r in chat.replies))
+        self.assertNotIn(room, main.db["wrongQuizRooms"])
+        self.assertFalse(main.db.get("quizWrong", {}).get(uid))
+
+    def test_daily_quiz_wrong_reply_without_wrong_quiz(self):
+        uid = "874728"
+        room = "r1"
+        main.db["users"] = {uid: {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        main.db["dailyQuizRooms"] = {room: {"date": main.kst_day(), "q": "D", "a": "daily-answer", "answered": []}}
+        chat = FakeChat(uid=uid, name="t", room=room, text="nope")
+        main.on_message(chat)
+        self.assertTrue(any("오답. 정답은" in r for r in chat.replies))
+        self.assertTrue(main.db["quizWrong"][uid])
 
     def test_daily_quiz_already_answered(self):
         dq = {"date": main.kst_day(), "q": "q", "a": "a", "answered": ["874728"]}
