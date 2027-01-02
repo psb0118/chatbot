@@ -1,3 +1,18 @@
+        db.roomExp = d.roomExp || {};
+        db.birthdayAnnounced = d.birthdayAnnounced || {};
+        db.timetableReminded = d.timetableReminded || {};
+        db.settings = d.settings || db.settings;
+        db.timeBypassActive = d.timeBypassActive === true;
+        db.messageCount = typeof d.messageCount === 'number' ? d.messageCount : 0;
+        db.dailyQuizRooms = d.dailyQuizRooms || {};
+        db.dailyQuizScores = d.dailyQuizScores || {};
+        db.lastMonthAnnounced = d.lastMonthAnnounced && typeof d.lastMonthAnnounced === 'object'
+            ? d.lastMonthAnnounced : {};
+        db.adminAlerts = Array.isArray(d.adminAlerts) ? d.adminAlerts : [];
+        db.adminIdentityPins = d.adminIdentityPins && typeof d.adminIdentityPins === 'object' && !Array.isArray(d.adminIdentityPins)
+            ? d.adminIdentityPins : db.adminIdentityPins;
+        if (!saveOrNotify(db, msg)) return;
+        say(msg, '백업 데이터를 복원했어요.\n백업 시각: ' + formatKst(db.backup.at));
     }
 
     function handleBackupInfo(db, msg) {
@@ -16,10 +31,12 @@
         if (sub === '일일') {
             if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
             db.settings.expDailyCap = n;
+            if (!saveOrNotify(db, msg)) return;
             say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '방') {
             if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 방 <숫자>'); return; }
             db.settings.expRoomCap = n;
+            if (!saveOrNotify(db, msg)) return;
             say(msg, '방 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '상태') {
             say(msg,
@@ -343,7 +360,7 @@
         if (!db.dailyQuizRooms || typeof db.dailyQuizRooms !== 'object') db.dailyQuizRooms = {};
         db.dailyQuizRooms[room] = { date: today, songIndex: idx, hintStage: 0 };
         var song = SONGS[idx];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) { delete db.dailyQuizRooms[room]; return; }
         say(msg,
             '[ 오늘의 일일 퀴즈 ]\n' +
             '다음 정보를 보고 노래 제목을 맞혀 보세요!\n' +
@@ -367,17 +384,3 @@
         }
         var userId = linkedUserId(db, msg);
         if (!userId || !db.users[userId]) {
-            say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
-            return true;
-        }
-        var user = db.users[userId];
-        if (user.dailyQuizDate === today) {
-            say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
-            return true;
-        }
-        user.dailyQuizDate = today;
-        addExp(user, 50);
-        if (!db.dailyQuizScores || typeof db.dailyQuizScores !== 'object') db.dailyQuizScores = {};
-        var wk = currentWeekKey();
-        if (!db.dailyQuizScores[userId] || db.dailyQuizScores[userId].week !== wk) {
-            db.dailyQuizScores[userId] = { week: wk, count: 0 };
