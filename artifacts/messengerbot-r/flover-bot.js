@@ -14,7 +14,10 @@
 
         // !무력화 명령어를 사용할 수 있는 관리자 회원번호
         // !정보 명령어로 본인 회원번호를 확인한 뒤 아래 배열에 문자열로 입력하세요.
-        ADMIN_USER_IDS: ['874728']
+        ADMIN_USER_IDS: ['874728'],
+        // 선택 사항: 기존 관리자 연결이 모호할 때 신뢰할 기기 키를 직접 고정합니다.
+        // 예: ['h:기기식별해시'] — 공개 채팅에 공유하지 마세요.
+        ADMIN_IDENTITY_KEYS: []
 
         // 무력화는 관리자가 다시 !무력화를 입력할 때까지 유지됩니다.
     };
@@ -435,7 +438,7 @@
         quiz.question = getQuizQuestionFromQuiz(quiz);
         quiz.difficulty = difficulty;
         db.songQuizRooms[room] = quiz;
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) { delete db.songQuizRooms[room]; return; }
         say(msg, quiz.question + '\n난이도: ' + difficultyLabel(difficulty));
     }
 
@@ -478,7 +481,7 @@
             var todayHint = kstDay(nowMs());
             if (daily && daily.date === todayHint && SONGS[daily.songIndex]) {
                 daily.hintStage = Math.min((daily.hintStage || 0) + 1, 3);
-                saveDb(db);
+                if (!saveOrNotify(db, msg)) return;
                 say(msg, '[ 일일 퀴즈 추가 힌트 ' + daily.hintStage + ' ]\n' +
                     getSongQuizHint(SONGS[daily.songIndex], daily.hintStage));
                 return;
@@ -491,8 +494,7 @@
             return;
         }
         quiz.hintStage = Math.min((quiz.hintStage || 0) + 1, 3);
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         if (quiz.kind === 'member') {
             var mname = MEMBERS[quiz.memberIndex];
             var hstage = quiz.hintStage || 0;
@@ -547,7 +549,7 @@
             if (daily && daily.date === todayGiveUp && SONGS[daily.songIndex]) {
                 var dailyAnswer = SONGS[daily.songIndex].title;
                 delete db.dailyQuizRooms[room];
-                saveDb(db);
+                if (!saveOrNotify(db, msg)) return;
                 say(msg, '일일 퀴즈 종료! 정답은 ' + dailyAnswer + ' 입니다.\n내일 다시 만나요 🍀');
                 return;
             }
@@ -560,7 +562,7 @@
         }
         var answer = getQuizAnswerFromQuiz(quiz);
         delete db.songQuizRooms[room];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈 / !멤버퀴즈 / !초성퀴즈');
     }
 
@@ -612,7 +614,7 @@
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
             addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) return true;
             var ans = getQuizAnswerFromQuiz(quiz);
             say(msg,
                 '정답입니다!\n' + ans + '\n' +
@@ -628,7 +630,7 @@
             };
             user.quizWrong.push(wrongEntry);
             if (user.quizWrong.length > 20) user.quizWrong = user.quizWrong.slice(-20);
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) return true;
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
         }
         return true;
@@ -745,88 +747,61 @@
 
     function identityOf(msg) {
         var author = msg.author || {};
-        var hash = author.hash;
-
-        if (hash) {
-            return 'h:' + hash;
-        }
-
-        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
-        // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
+        if (author.hash) return 'h:' + author.hash;
+        // hash가 없으면 방 이름과 닉네임을 함께 사용해 다른 방의 동명이인과 분리합니다.
         var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
-        return 'n:' + name;
+        return 'n:' + String(msg.room || 'default') + ':' + name;
     }
 
-    // hash가 메시지마다 누락되거나 바뀌는 환경을 위해 닉네임 별칭도 보조 키로 보관합니다.
-    // 같은 닉네임이 서로 다른 회원번호에 연결되면 모호한 별칭으로 표시하고 자동 연결하지 않습니다.
     function rememberIdentityAliases(db, msg, userId) {
         var author = msg.author || {};
         var name = String(author.name || '').replace(/^\s+|\s+$/g, '');
         if (!name || name === '알수없음' || !userId || !db.users[userId]) return;
-
-        var nameKey = 'n:' + name;
+        var nameKey = 'n:' + String(msg.room || 'default') + ':' + name;
         var existing = db.links[nameKey];
-
         if (existing === '__AMBIGUOUS__') return;
         if (existing && db.users[existing] && existing !== userId) {
             db.links[nameKey] = '__AMBIGUOUS__';
             return;
         }
-
         db.links[nameKey] = userId;
     }
 
     function linkedUserId(db, msg) {
         var identity = identityOf(msg);
         var direct = db.links[identity];
-
+        if (direct === '__AMBIGUOUS__') return false;
         if (direct && db.users[direct]) {
             rememberIdentityAliases(db, msg, direct);
             return direct;
         }
-
-        // hash가 없거나 변경된 경우, 이전에 안전하게 등록한 닉네임 별칭으로 복구합니다.
-        var authorName = String((msg.author && msg.author.name) || '')
-            .replace(/^\s+|\s+$/g, '');
-        if (authorName && authorName !== '알수없음') {
-            var nameKey = 'n:' + authorName;
-            var alias = db.links[nameKey];
-
-            if (alias === '__AMBIGUOUS__') return false;
-            if (alias && db.users[alias]) {
-                db.links[identity] = alias;
-                rememberIdentityAliases(db, msg, alias);
-                return alias;
-            }
+        var author = msg.author || {};
+        var authorName = String(author.name || '').replace(/^\s+|\s+$/g, '');
+        if (!authorName || authorName === '알수없음') return null;
+        var roomNameKey = 'n:' + String(msg.room || 'default') + ':' + authorName;
+        var alias = db.links[roomNameKey];
+        if (alias === '__AMBIGUOUS__') return false;
+        if (alias && db.users[alias]) {
+            db.links[identity] = alias;
+            rememberIdentityAliases(db, msg, alias);
+            return alias;
         }
-
-        // 이전 버전의 'n:방이름:닉네임' 연결을 새 전역 키로 안전하게 이전합니다.
-        if (identity.indexOf('n:') !== 0) return null;
-        var name = identity.substring(2);
-        var legacyIds = {};
-        var legacyKeys = [];
-
-        for (var key in db.links) {
-            if (!db.links.hasOwnProperty(key)) continue;
-            if (key.indexOf('n:') !== 0 || key === identity) continue;
-            if (key.slice(-(name.length + 1)) !== ':' + name) continue;
-
-            var id = db.links[key];
-            if (id && db.users[id]) {
-                legacyIds[id] = true;
-                legacyKeys.push(key);
+        // 구버전 전역 닉네임 키는 hash가 없는 기기에서만 한 번 이전합니다.
+        if (!author.hash) {
+            var legacyNameKey = 'n:' + authorName;
+            var legacyAlias = db.links[legacyNameKey];
+            if (legacyAlias === '__AMBIGUOUS__') return false;
+            if (legacyAlias && db.users[legacyAlias]) {
+                db.links[identity] = legacyAlias;
+                var pins = db.adminIdentityPins && db.adminIdentityPins[legacyAlias];
+                if (Array.isArray(pins)) {
+                    for (var pi = 0; pi < pins.length; pi++) {
+                        if (pins[pi] === legacyNameKey) pins[pi] = identity;
+                    }
+                }
+                rememberIdentityAliases(db, msg, legacyAlias);
+                return legacyAlias;
             }
-        }
-
-        var ids = Object.keys(legacyIds);
-        if (ids.length > 1) return false; // 동명이인 계정을 임의로 합치지 않습니다.
-        if (ids.length === 1) {
-            db.links[identity] = ids[0];
-            for (var i = 0; i < legacyKeys.length; i++) {
-                delete db.links[legacyKeys[i]];
-            }
-            rememberIdentityAliases(db, msg, ids[0]);
-            return ids[0];
         }
         return null;
     }
@@ -931,7 +906,7 @@
 
     function emptyDb() {
         return {
-            version: 6,
+            version: 7,
             users: {},
             links: {},
             songQuizRooms: {},
@@ -951,7 +926,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: {},
-            adminAlerts: []
+            adminAlerts: [],
+            adminIdentityPins: {}
         };
     }
 
@@ -978,17 +954,31 @@
 
         var db = emptyDb();
 
-        db.version = 6;
+        db.version = 7;
 
         db.users = raw.users &&
             typeof raw.users === 'object'
             ? raw.users
             : {};
 
-        db.links = raw.links &&
-            typeof raw.links === 'object'
-            ? raw.links
-            : {};
+        db.links = raw.links && typeof raw.links === 'object' && !Array.isArray(raw.links) ? raw.links : {};
+
+        db.adminIdentityPins = raw.adminIdentityPins && typeof raw.adminIdentityPins === 'object' && !Array.isArray(raw.adminIdentityPins)
+            ? raw.adminIdentityPins : {};
+        // 관리자 연결이 단일 해시로 확인될 때만 해당 기기를 자동 고정합니다.
+        var configuredAdminIds = CONFIG.ADMIN_USER_IDS || [];
+        for (var api = 0; api < configuredAdminIds.length; api++) {
+            var adminId = String(configuredAdminIds[api] || '');
+            if (!adminId || Object.prototype.hasOwnProperty.call(db.adminIdentityPins, adminId)) continue;
+            var hashKeys = [], nameKeys = [];
+            for (var lk in db.links) {
+                if (!db.links.hasOwnProperty(lk) || db.links[lk] !== adminId) continue;
+                if (lk.indexOf('h:') === 0) hashKeys.push(lk);
+                else if (lk.indexOf('n:') === 0) nameKeys.push(lk);
+            }
+            var candidates = hashKeys.length ? hashKeys : nameKeys;
+            db.adminIdentityPins[adminId] = candidates.length === 1 ? [candidates[0]] : [];
+        }
 
         db.songQuizRooms = raw.songQuizRooms &&
             typeof raw.songQuizRooms === 'object'
@@ -1106,6 +1096,12 @@
             Log.e('DB 저장 실패: ' + e, false);
             return false;
         }
+    }
+
+    function saveOrNotify(db, msg) {
+        if (saveDb(db)) return true;
+        say(msg, '데이터 저장에 실패했어요. 잠시 후 다시 시도해 주세요.');
+        return false;
     }
 
     // =========================================================
@@ -1389,6 +1385,10 @@
         }
 
         var identity = identityOf(msg);
+        if (isConfiguredAdminId(code) && !isTrustedAdminIdentity(db, msg, code)) {
+            say(msg, '관리자 계정은 기존에 등록된 기기에서만 연동할 수 있어요.');
+            return;
+        }
         var linked = linkedUserId(db, msg);
         var changed = !!(linked && linked !== code && db.users[linked]);
 
@@ -1469,9 +1469,7 @@
         }
 
         user.fav = member;
-
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '😍 최애를 ' + member + ' 님으로 등록했어요!');
     }
 
@@ -1505,9 +1503,7 @@
         }
 
         user.since = day;
-
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '🗓️ 입덕일을 ' + day + ' 로 저장했어요!');
     }
 
@@ -1548,8 +1544,7 @@
             }
         }
 
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '🆔 이름을 ' + before + ' → ' + name + ' 으로 바꿨어요!');
     }
 
@@ -1619,21 +1614,28 @@
         return null;
     }
 
+    function isConfiguredAdminId(id) {
+        var admins = CONFIG.ADMIN_USER_IDS || [];
+        for (var i = 0; i < admins.length; i++) {
+            if (String(admins[i] || '').replace(/\s/g, '') === String(id)) return true;
+        }
+        return false;
+    }
+
+    function isTrustedAdminIdentity(db, msg, adminId) {
+        var identity = identityOf(msg);
+        var keys = CONFIG.ADMIN_IDENTITY_KEYS || [];
+        for (var i = 0; i < keys.length; i++) {
+            if (String(keys[i] || '') === identity) return true;
+        }
+        var pins = db.adminIdentityPins && db.adminIdentityPins[String(adminId)];
+        return Array.isArray(pins) && pins.indexOf(identity) >= 0;
+    }
+
     function isTimeBypassAdmin(db, msg) {
         var linkedId = linkedUserId(db, msg);
-        if (!linkedId || !db.users[linkedId]) return false;
-
-        var admins = CONFIG.ADMIN_USER_IDS || [];
-
-        for (var i = 0; i < admins.length; i++) {
-            var adminId = String(admins[i] || '').replace(/\s/g, '');
-
-            if (adminId && adminId === String(linkedId)) {
-                return true;
-            }
-        }
-
-        return false;
+        if (!linkedId || !db.users[linkedId] || !isConfiguredAdminId(linkedId)) return false;
+        return isTrustedAdminIdentity(db, msg, linkedId);
     }
 
     function requireAdmin(db, msg) {
@@ -1649,7 +1651,7 @@
 
         if (db.timeBypassActive) {
             db.timeBypassActive = false;
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) { db.timeBypassActive = true; return; }
             say(
                 msg,
                 '🔓 무력화가 해제되었어요.\n' +
@@ -1659,8 +1661,7 @@
         }
 
         db.timeBypassActive = true;
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) { db.timeBypassActive = false; return; }
         say(
             msg,
             '🔒 무력화가 활성화되었어요.\n' +
@@ -1726,8 +1727,7 @@
         rec[period] = true;
         user.timeSlots[slot.code] = rec;
         addExp(user, CONFIG.TIMETABLE_EXP);
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(
             msg,
             '⏳ 시공표 적중! (' + slotTimeText(slot, period) + ')\n' +
@@ -1876,44 +1876,43 @@
     function handleJoinLeave(db, msg, names, kind) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
-        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
-            db.joinLog[room] = {};
+        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object') db.joinLog[room] = {};
         var roomLog = db.joinLog[room];
-
         if (!Array.isArray(db.joinEvents)) db.joinEvents = [];
-        var eventAt = nowMs();
-
+        var eventAt = nowMs(), welcomeNeeded = false, leaveReplies = [];
         for (var i = 0; i < names.length; i++) {
-            var name = names[i];
-
-            if (!roomLog[name]) roomLog[name] = { joins: 0, leaves: 0 };
+            var name = names[i], duplicate = false;
+            var checkFrom = Math.max(0, db.joinEvents.length - 30);
+            for (var j = db.joinEvents.length - 1; j >= checkFrom; j--) {
+                var previous = db.joinEvents[j];
+                if (previous && previous.room === room && previous.name === name &&
+                    previous.kind === kind && typeof previous.at === 'number' &&
+                    Math.abs(eventAt - previous.at) <= 3000) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (!roomLog[name] || typeof roomLog[name] !== 'object' || Array.isArray(roomLog[name]))
+                roomLog[name] = { joins: 0, leaves: 0 };
             var rec = roomLog[name];
-
-            db.joinEvents.push({
-                at: eventAt,
-                room: room,
-                name: name,
-                kind: kind
-            });
-
+            db.joinEvents.push({ at: eventAt, room: room, name: name, kind: kind });
             if (kind === 'join') {
                 rec.joins = (rec.joins || 0) + 1;
-
-                say(msg, '🍀 안녕하세요! 어서 오세요.');
+                welcomeNeeded = true;
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
-
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                leaveReplies.push('👋 ' + name + '님이 나갔습니다 ' +
+                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)');
             }
         }
-
-        if (db.joinEvents.length > 500) {
-            db.joinEvents = db.joinEvents.slice(-500);
+        if (db.joinEvents.length > 500) db.joinEvents = db.joinEvents.slice(-500);
+        if (!saveDb(db)) {
+            say(msg, '입퇴장 기록을 저장하지 못했어요.');
+            return;
         }
+        if (welcomeNeeded) say(msg, '🍀 안녕하세요! 어서 오세요.');
+        for (var r = 0; r < leaveReplies.length; r++) say(msg, leaveReplies[r]);
     }
 
     function handleJoinLeaveStats(db, msg, scope) {
@@ -2057,10 +2056,16 @@
             dailyQuizRooms: db.dailyQuizRooms,
             dailyQuizScores: db.dailyQuizScores,
             lastMonthAnnounced: db.lastMonthAnnounced,
-            adminAlerts: db.adminAlerts
+            adminAlerts: db.adminAlerts,
+            adminIdentityPins: db.adminIdentityPins
         };
+        var previousBackup = db.backup;
         db.backup = { at: nowMs(), json: JSON.stringify(snapshot) };
-        saveDb(db);
+        if (!saveDb(db)) {
+            db.backup = previousBackup;
+            say(msg, '백업 데이터를 저장하지 못했어요.');
+            return;
+        }
         say(msg, '데이터를 백업했어요.\n백업 시각: ' + formatKst(db.backup.at));
     }
 
@@ -2071,7 +2076,13 @@
         }
         var d;
         try { d = JSON.parse(db.backup.json); } catch (e) { say(msg, '백업 데이터가 손상되었어요.'); return; }
-        db.users = d.users || {};
+        if (!d || typeof d !== 'object' || Array.isArray(d) ||
+            !d.users || typeof d.users !== 'object' || Array.isArray(d.users) ||
+            !d.links || typeof d.links !== 'object' || Array.isArray(d.links)) {
+            say(msg, '백업 데이터의 구조가 올바르지 않아 복원을 중단했어요.');
+            return;
+        }
+        db.users = d.users;
         db.links = d.links || {};
         db.songQuizRooms = d.songQuizRooms || {};
         db.songQuizScores = d.songQuizScores || {};
@@ -2091,7 +2102,9 @@
         db.lastMonthAnnounced = d.lastMonthAnnounced && typeof d.lastMonthAnnounced === 'object'
             ? d.lastMonthAnnounced : {};
         db.adminAlerts = Array.isArray(d.adminAlerts) ? d.adminAlerts : [];
-        saveDb(db);
+        db.adminIdentityPins = d.adminIdentityPins && typeof d.adminIdentityPins === 'object' && !Array.isArray(d.adminIdentityPins)
+            ? d.adminIdentityPins : db.adminIdentityPins;
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '백업 데이터를 복원했어요.\n백업 시각: ' + formatKst(db.backup.at));
     }
 
@@ -2111,10 +2124,12 @@
         if (sub === '일일') {
             if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
             db.settings.expDailyCap = n;
+            if (!saveOrNotify(db, msg)) return;
             say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '방') {
             if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 방 <숫자>'); return; }
             db.settings.expRoomCap = n;
+            if (!saveOrNotify(db, msg)) return;
             say(msg, '방 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '상태') {
             say(msg,
@@ -2438,7 +2453,7 @@
         if (!db.dailyQuizRooms || typeof db.dailyQuizRooms !== 'object') db.dailyQuizRooms = {};
         db.dailyQuizRooms[room] = { date: today, songIndex: idx, hintStage: 0 };
         var song = SONGS[idx];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) { delete db.dailyQuizRooms[room]; return; }
         say(msg,
             '[ 오늘의 일일 퀴즈 ]\n' +
             '다음 정보를 보고 노래 제목을 맞혀 보세요!\n' +
@@ -2479,7 +2494,7 @@
         }
         db.dailyQuizScores[userId].count = (db.dailyQuizScores[userId].count || 0) + 1;
         delete db.dailyQuizRooms[room];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) return true;
         say(msg, '정답입니다! 오늘의 일일 퀴즈 완료 🎉\n' + song.title + '\n+50 EXP 적립!\n주간 순위: !일일퀴즈순위');
         return true;
     }
@@ -2635,7 +2650,6 @@
 
             if (jl) {
                 handleJoinLeave(db, msg, jl.names, jl.kind);
-                saveDb(db);
                 return;
             }
 
