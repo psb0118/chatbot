@@ -1,3 +1,140 @@
+        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
+        return 'n:' + name;
+    }
+
+    // hash가 메시지마다 누락되거나 바뀌는 환경을 위해 닉네임 별칭도 보조 키로 보관합니다.
+    // 같은 닉네임이 서로 다른 회원번호에 연결되면 모호한 별칭으로 표시하고 자동 연결하지 않습니다.
+    function rememberIdentityAliases(db, msg, userId) {
+        var author = msg.author || {};
+        var name = String(author.name || '').replace(/^\s+|\s+$/g, '');
+        if (!name || name === '알수없음' || !userId || !db.users[userId]) return;
+
+        var nameKey = 'n:' + name;
+        var existing = db.links[nameKey];
+
+        if (existing === '__AMBIGUOUS__') return;
+        if (existing && db.users[existing] && existing !== userId) {
+            db.links[nameKey] = '__AMBIGUOUS__';
+            return;
+        }
+
+        db.links[nameKey] = userId;
+    }
+
+    function linkedUserId(db, msg) {
+        var identity = identityOf(msg);
+        var direct = db.links[identity];
+
+        if (direct && db.users[direct]) {
+            rememberIdentityAliases(db, msg, direct);
+            return direct;
+        }
+
+        // hash가 없거나 변경된 경우, 이전에 안전하게 등록한 닉네임 별칭으로 복구합니다.
+        var authorName = String((msg.author && msg.author.name) || '')
+            .replace(/^\s+|\s+$/g, '');
+        if (authorName && authorName !== '알수없음') {
+            var nameKey = 'n:' + authorName;
+            var alias = db.links[nameKey];
+
+            if (alias === '__AMBIGUOUS__') return false;
+            if (alias && db.users[alias]) {
+                db.links[identity] = alias;
+                rememberIdentityAliases(db, msg, alias);
+                return alias;
+            }
+        }
+
+        // 이전 버전의 'n:방이름:닉네임' 연결을 새 전역 키로 안전하게 이전합니다.
+        if (identity.indexOf('n:') !== 0) return null;
+        var name = identity.substring(2);
+        var legacyIds = {};
+        var legacyKeys = [];
+
+        for (var key in db.links) {
+            if (!db.links.hasOwnProperty(key)) continue;
+            if (key.indexOf('n:') !== 0 || key === identity) continue;
+            if (key.slice(-(name.length + 1)) !== ':' + name) continue;
+
+            var id = db.links[key];
+            if (id && db.users[id]) {
+                legacyIds[id] = true;
+                legacyKeys.push(key);
+            }
+        }
+
+        var ids = Object.keys(legacyIds);
+        if (ids.length > 1) return false; // 동명이인 계정을 임의로 합치지 않습니다.
+        if (ids.length === 1) {
+            db.links[identity] = ids[0];
+            for (var i = 0; i < legacyKeys.length; i++) {
+                delete db.links[legacyKeys[i]];
+            }
+            rememberIdentityAliases(db, msg, ids[0]);
+            return ids[0];
+        }
+        return null;
+    }
+
+    function displayNameOf(msg) {
+        var name = (msg.author && msg.author.name) || '알수없음';
+
+        return String(name).replace(/^\s+|\s+$/g, '');
+    }
+
+    // =========================================================
+    // UTILITIES
+    // =========================================================
+
+    function matchMember(text) {
+        var raw = String(text || '')
+            .replace(/\s/g, '')
+            .toLowerCase();
+
+        if (!raw) return null;
+
+        var exact = null;
+        var partial = [];
+
+        for (var i = 0; i < MEMBERS.length; i++) {
+            var flat = MEMBERS[i]
+                .replace(/\s/g, '')
+                .toLowerCase();
+
+            if (flat === raw) {
+                exact = MEMBERS[i];
+            } else if (flat.indexOf(raw) >= 0) {
+                partial.push(MEMBERS[i]);
+            }
+        }
+
+        if (exact) return exact;
+        if (partial.length === 1) return partial[0];
+
+        return null;
+    }
+
+    function parseDateInput(text) {
+        var raw = String(text || '')
+            .replace(/\s/g, '')
+            .replace(/년/g, '-')
+            .replace(/월/g, '-')
+            .replace(/일/g, '');
+
+        var m = raw.match(
+            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
+        );
+
+        if (!m) return null;
+
+        var year = Number(m[1]);
+        var month = Number(m[2]);
+        var day = Number(m[3]);
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+
         var probe = new Date(Date.UTC(year, month - 1, day));
 
         if (
@@ -233,7 +370,7 @@
     // =========================================================
 
     function currentUser(db, msg) {
-        var id = db.links[identityOf(msg)];
+        var id = linkedUserId(db, msg);
 
         if (!id || !db.users[id]) {
             return null;
@@ -319,90 +456,3 @@
         var key = currentMonthKey();
         var room = quizRoomKey(msg);
         if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
-            db.lastMonthAnnounced = {};
-        if (db.lastMonthAnnounced[room] === key) return;
-        var rows = [];
-        for (var id in db.users || {}) {
-            if (!db.users.hasOwnProperty(id)) continue;
-            var u = db.users[id];
-            if (!u) continue;
-            var exp = u.expMonthKey === key ? (u.monthExp || 0) : 0;
-            rows.push({ name: u.name, exp: exp });
-        }
-        rows.sort(function (a, b) { return b.exp - a.exp; });
-        if (rows.length < 3 || rows[0].exp <= 0) return;
-        db.lastMonthAnnounced[room] = key;
-        var lines = ['🏆 이번 달 EXP 상위 3명'];
-        for (var i = 0; i < 3; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    function addExp(user, amount) {
-        user.totalExp = Math.max(
-            0,
-            (user.totalExp || 0) + amount
-        );
-        var mk = currentMonthKey();
-        if (user.expMonthKey !== mk) {
-            user.expMonthKey = mk;
-            user.monthExp = 0;
-        }
-        user.monthExp = Math.max(0, (user.monthExp || 0) + amount);
-    }
-
-    function recordActivity(db, msg) {
-        var user = currentUser(db, msg);
-
-        if (!user) return;
-
-        var now = nowMs();
-
-        if (
-            now - (user.lastMessageAt || 0) <
-            CONFIG.MESSAGE_COOLDOWN_MS
-        ) {
-            return;
-        }
-
-        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
-            ? db.settings.expDailyCap : 0;
-        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
-            ? db.settings.expRoomCap : 0;
-        var day = kstDay(now);
-
-        if (cap > 0) {
-            if (user.expDate !== day) {
-                user.expDate = day;
-                user.expToday = 0;
-            }
-            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
-                return;
-            }
-        }
-
-        if (roomCap > 0) {
-            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
-            var room = quizRoomKey(msg);
-            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
-                db.roomExp[room] = {};
-            if (db.roomExp[room].date !== day) {
-                db.roomExp[room] = { date: day, amount: 0 };
-            }
-            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
-                return;
-            }
-            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
-        }
-
-        var today = day;
-        if (user.lastStreakDate !== today) {
-            var yesterday = kstDay(now - 86400000);
-            if (user.lastStreakDate === yesterday) {
-                user.streakDays = (user.streakDays || 0) + 1;
-            } else {
-                user.streakDays = 1;
-            }
-            user.lastStreakDate = today;
-        }
