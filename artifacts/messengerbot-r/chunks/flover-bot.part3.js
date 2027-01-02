@@ -1,13 +1,3 @@
-        var week = Math.floor((days + jan1.getUTCDay()) / 7);
-        return d.getUTCFullYear() + '-W' + week;
-    }
-
-    function currentMonthKey() {
-        var d = new Date(nowMs() + 9 * 3600000);
-        return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
-    }
-
-    function announceMonthlyTop(db, msg) {
         var key = currentMonthKey();
         var room = quizRoomKey(msg);
         if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
@@ -189,6 +179,10 @@
         }
 
         var identity = identityOf(msg);
+        if (isConfiguredAdminId(code) && !isTrustedAdminIdentity(db, msg, code)) {
+            say(msg, '관리자 계정은 기존에 등록된 기기에서만 연동할 수 있어요.');
+            return;
+        }
         var linked = linkedUserId(db, msg);
         var changed = !!(linked && linked !== code && db.users[linked]);
 
@@ -269,9 +263,7 @@
         }
 
         user.fav = member;
-
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '😍 최애를 ' + member + ' 님으로 등록했어요!');
     }
 
@@ -305,9 +297,7 @@
         }
 
         user.since = day;
-
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '🗓️ 입덕일을 ' + day + ' 로 저장했어요!');
     }
 
@@ -348,8 +338,7 @@
             }
         }
 
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '🆔 이름을 ' + before + ' → ' + name + ' 으로 바꿨어요!');
     }
 
@@ -419,21 +408,28 @@
         return null;
     }
 
+    function isConfiguredAdminId(id) {
+        var admins = CONFIG.ADMIN_USER_IDS || [];
+        for (var i = 0; i < admins.length; i++) {
+            if (String(admins[i] || '').replace(/\s/g, '') === String(id)) return true;
+        }
+        return false;
+    }
+
+    function isTrustedAdminIdentity(db, msg, adminId) {
+        var identity = identityOf(msg);
+        var keys = CONFIG.ADMIN_IDENTITY_KEYS || [];
+        for (var i = 0; i < keys.length; i++) {
+            if (String(keys[i] || '') === identity) return true;
+        }
+        var pins = db.adminIdentityPins && db.adminIdentityPins[String(adminId)];
+        return Array.isArray(pins) && pins.indexOf(identity) >= 0;
+    }
+
     function isTimeBypassAdmin(db, msg) {
         var linkedId = linkedUserId(db, msg);
-        if (!linkedId || !db.users[linkedId]) return false;
-
-        var admins = CONFIG.ADMIN_USER_IDS || [];
-
-        for (var i = 0; i < admins.length; i++) {
-            var adminId = String(admins[i] || '').replace(/\s/g, '');
-
-            if (adminId && adminId === String(linkedId)) {
-                return true;
-            }
-        }
-
-        return false;
+        if (!linkedId || !db.users[linkedId] || !isConfiguredAdminId(linkedId)) return false;
+        return isTrustedAdminIdentity(db, msg, linkedId);
     }
 
     function requireAdmin(db, msg) {
@@ -449,7 +445,7 @@
 
         if (db.timeBypassActive) {
             db.timeBypassActive = false;
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) { db.timeBypassActive = true; return; }
             say(
                 msg,
                 '🔓 무력화가 해제되었어요.\n' +
@@ -459,8 +455,7 @@
         }
 
         db.timeBypassActive = true;
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) { db.timeBypassActive = false; return; }
         say(
             msg,
             '🔒 무력화가 활성화되었어요.\n' +
@@ -502,3 +497,4 @@
 
         // 예전에는 날짜 문자열만 저장했습니다. 오늘 기록이면 원래 시간대만 인정합니다.
         if (typeof rec === 'string') {
+            if (rec === today) {
