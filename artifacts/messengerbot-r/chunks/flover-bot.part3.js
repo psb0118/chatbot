@@ -1,3 +1,6 @@
+        var room = quizRoomKey(msg);
+        if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
+            db.lastMonthAnnounced = {};
         if (db.lastMonthAnnounced[room] === key) return;
         var rows = [];
         for (var id in db.users || {}) {
@@ -504,9 +507,3 @@
         }
 
         if (rec[period]) {
-            say(msg, '⏳ 〈' + slot.code + '〉 ' + period + ' 은 오늘 이미 받았어요.\n' +
-                slotBothText(slot) + ' 중 반대 시간대에 다시 받을 수 있어요 🍀');
-            return;
-        }
-
-        rec[period] = true;
