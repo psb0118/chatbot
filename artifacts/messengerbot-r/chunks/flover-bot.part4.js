@@ -1,4 +1,20 @@
-nue;
+    function parseJoinLeave(text) {
+        var t = String(text || '').trim();
+        if (!t) return null;
+
+        // 마침표 하나만 허용합니다.
+        var core = t.replace(/[.。]$/, '').trim();
+        if (t !== core && t !== core + '.' && t !== core + '。') return null;
+
+        for (var i = 0; i < JOIN_LEAVE_VERBS.length; i++) {
+            var item = JOIN_LEAVE_VERBS[i];
+            var v = item.v;
+            if (core.length <= v.length) continue;
+            if (core.slice(-v.length) !== v) continue;
+
+            var nameMatch = core.slice(0, core.length - v.length).trim()
+                .match(/^(.+)\s*님(?:이)?\s*$/);
+            if (!nameMatch) continue;
 
             var names = [];
             var bad = false;
@@ -381,4 +397,25 @@ nue;
         // 방별 활동 비교
         var roomRows = [];
         for (var rr in log) {
-            if
+            if (!log.hasOwnProperty(rr)) continue;
+            var rlog2 = log[rr];
+            var rj = 0, rl = 0;
+            for (var rn in rlog2) {
+                if (!rlog2.hasOwnProperty(rn)) continue;
+                rj += (rlog2[rn].joins || 0);
+                rl += (rlog2[rn].leaves || 0);
+            }
+            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
+        }
+        roomRows.sort(function (a, b) { return b.total - a.total; });
+        if (roomRows.length > 1) {
+            lines.push('');
+            lines.push('[ 방별 활동 (상위 5) ]');
+            for (var ri = 0; ri < roomRows.length && ri < 5; ri++) {
+                lines.push((ri + 1) + '. ' + roomRows[ri].room +
+                    ' — 입장 ' + roomRows[ri].joins + ' · 퇴장 ' + roomRows[ri].leaves);
+            }
+        }
+        say(msg, lines.join('\n'));
+    }
+

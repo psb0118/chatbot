@@ -1,142 +1,3 @@
-hour: 1, minute: 11 },
-        { code: '222', hour: 2, minute: 22 },
-        { code: '333', hour: 3, minute: 33 },
-        { code: '444', hour: 4, minute: 44 },
-        { code: '555', hour: 5, minute: 55 },
-        { code: '데뷔시', hour: 1, minute: 24 },
-        { code: '약속시', hour: 21, minute: 0 },
-        { code: '0000', hour: 0, minute: 0 },
-        { code: '1111', hour: 11, minute: 11 }
-    ];
-
-    // =========================================================
-    // TIME FUNCTIONS
-    // =========================================================
-
-    function nowMs() {
-        return new Date().getTime();
-    }
-
-    function pad2(n) {
-        return n < 10 ? '0' + n : String(n);
-    }
-
-    function kstDay(ms) {
-        var d = new Date((ms || nowMs()) + 9 * 3600000);
-
-        return d.getUTCFullYear() + '-' +
-            pad2(d.getUTCMonth() + 1) + '-' +
-            pad2(d.getUTCDate());
-    }
-
-    function kstHourMinute(ms) {
-        var d = new Date((ms || nowMs()) + 9 * 3600000);
-
-        return {
-            hour: d.getUTCHours(),
-            minute: d.getUTCMinutes()
-        };
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    function levelForExp(exp) {
-        return Math.floor(
-            Math.sqrt(Math.max(0, exp) / 100)
-        ) + 1;
-    }
-
-    function expForLevel(level) {
-        var step = Math.max(1, level) - 1;
-        return 100 * step * step;
-    }
-
-    // =========================================================
-    // USER IDENTITY
-    // =========================================================
-
-    function identityOf(msg) {
-        var author = msg.author || {};
-        var hash = author.hash;
-
-        if (hash) {
-            return 'h:' + hash;
-        }
-
-        return 'n:' + msg.room + ':' +
-            (author.name || '알수없음');
-    }
-
-    function displayNameOf(msg) {
-        var name = (msg.author && msg.author.name) || '알수없음';
-
-        return String(name).replace(/^\s+|\s+$/g, '');
-    }
-
-    // =========================================================
-    // UTILITIES
-    // =========================================================
-
-    function matchMember(text) {
-        var raw = String(text || '')
-            .replace(/\s/g, '')
-            .toLowerCase();
-
-        if (!raw) return null;
-
-        var exact = null;
-        var partial = [];
-
-        for (var i = 0; i < MEMBERS.length; i++) {
-            var flat = MEMBERS[i]
-                .replace(/\s/g, '')
-                .toLowerCase();
-
-            if (flat === raw) {
-                exact = MEMBERS[i];
-            } else if (flat.indexOf(raw) >= 0) {
-                partial.push(MEMBERS[i]);
-            }
-        }
-
-        if (exact) return exact;
-        if (partial.length === 1) return partial[0];
-
-        return null;
-    }
-
-    function parseDateInput(text) {
-        var raw = String(text || '').replace(/\s/g, '');
-
-        var m = raw.match(
-            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
-        );
-
-        if (!m) return null;
-
-        var year = Number(m[1]);
-        var month = Number(m[2]);
-        var day = Number(m[3]);
-
-        if (month < 1 || month > 12 || day < 1 || day > 31) {
-            return null;
-        }
-
-        var probe = new Date(Date.UTC(year, month - 1, day));
-
-        if (
-            probe.getUTCFullYear() !== year ||
-            probe.getUTCMonth() + 1 !== month ||
-            probe.getUTCDate() !== day
-        ) {
-            return null;
-        }
-
-        return year + '-' + pad2(month) + '-' + pad2(day);
-    }
-
     function pick(list) {
         return list[Math.floor(Math.random() * list.length)];
     }
@@ -468,4 +329,69 @@ hour: 1, minute: 11 },
             now - (user.lastMessageAt || 0) <
             CONFIG.MESSAGE_COOLDOWN_MS
         ) {
- 
+            return;
+        }
+
+        // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
+        if (now - (user.msgWindowStart || 0) > 10000) {
+            user.msgWindowStart = now;
+            user.msgWindowCount = 0;
+        }
+        if ((user.msgWindowCount || 0) >= 8) {
+            user.lastMessageAt = now;
+            return;
+        }
+        user.msgWindowCount = (user.msgWindowCount || 0) + 1;
+
+        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
+            ? db.settings.expDailyCap : 0;
+        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
+            ? db.settings.expRoomCap : 0;
+        var day = kstDay(now);
+
+        if (cap > 0) {
+            if (user.expDate !== day) {
+                user.expDate = day;
+                user.expToday = 0;
+            }
+            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
+                return;
+            }
+        }
+
+        if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        var today = day;
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }
+
+        user.lastMessageAt = now;
+        addExp(user, CONFIG.EXP_PER_MESSAGE);
+        if (cap > 0) {
+            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
+        }
+    }
+
+    // =========================================================
+    // SIGN UP
+    // =========================================================
+

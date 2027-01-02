@@ -335,4 +335,69 @@
         }
 
         if (stage === 2) {
-          
+            return '곡 제목 구성 힌트: ' + getSongTitleProfile(song);
+        }
+
+        return '더 이상 제공할 정보 힌트가 없어요.\n정답을 입력하거나 !포기로 정답을 확인해 주세요.';
+    }
+
+    function getQuizAnswer(song, mode) {
+        var album = getSongAlbumInfo(song);
+        if (mode === 'album') return album.name;
+        if (mode === 'year') return String(album.year || '');
+        return song.title;
+    }
+
+    function getQuizQuestion(song, mode) {
+        var album = getSongAlbumInfo(song);
+        var related = getRelatedAlbumSongs(song);
+
+        if (mode === 'album') {
+            var picks = related.slice(0, 4);
+            if (picks.length === 0) picks = [song.title];
+            return '[ 앨범 맞히기 ]\n' +
+                '다음 수록곡이 들어 있는 앨범의 이름을 맞혀 보세요!\n' +
+                '수록곡: ' + picks.join(', ') + '\n' +
+                '정답은 앨범명만 입력하면 돼요.\n!힌트 / !포기';
+        }
+
+        if (mode === 'year') {
+            return '[ 발매 연도 맞히기 ]\n' +
+                '다음 앨범이 발매된 연도를 숫자로 입력해 보세요!\n' +
+                '앨범: ' + album.name + '\n' +
+                '정답 예시: 2021\n!힌트 / !포기';
+        }
+
+        return '[ fromis_9 노래 퀴즈 ]\n' +
+            '다음 정보를 보고 노래 제목을 맞혀 보세요!\n' +
+            getSongQuizOpeningHint(song) + '\n' +
+            '정답은 채팅으로 노래 제목을 입력하면 돼요.\n' +
+            '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
+    }
+
+    function shuffleString(s) {
+        var arr = String(s || '').split('');
+        for (var i = arr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
+        }
+        return arr.join('');
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+

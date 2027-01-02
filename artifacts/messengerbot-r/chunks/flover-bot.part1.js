@@ -1,69 +1,3 @@
-  return '곡 제목 구성 힌트: ' + getSongTitleProfile(song);
-        }
-
-        return '더 이상 제공할 정보 힌트가 없어요.\n정답을 입력하거나 !포기로 정답을 확인해 주세요.';
-    }
-
-    function getQuizAnswer(song, mode) {
-        var album = getSongAlbumInfo(song);
-        if (mode === 'album') return album.name;
-        if (mode === 'year') return String(album.year || '');
-        return song.title;
-    }
-
-    function getQuizQuestion(song, mode) {
-        var album = getSongAlbumInfo(song);
-        var related = getRelatedAlbumSongs(song);
-
-        if (mode === 'album') {
-            var picks = related.slice(0, 4);
-            if (picks.length === 0) picks = [song.title];
-            return '[ 앨범 맞히기 ]\n' +
-                '다음 수록곡이 들어 있는 앨범의 이름을 맞혀 보세요!\n' +
-                '수록곡: ' + picks.join(', ') + '\n' +
-                '정답은 앨범명만 입력하면 돼요.\n!힌트 / !포기';
-        }
-
-        if (mode === 'year') {
-            return '[ 발매 연도 맞히기 ]\n' +
-                '다음 앨범이 발매된 연도를 숫자로 입력해 보세요!\n' +
-                '앨범: ' + album.name + '\n' +
-                '정답 예시: 2021\n!힌트 / !포기';
-        }
-
-        return '[ fromis_9 노래 퀴즈 ]\n' +
-            '다음 정보를 보고 노래 제목을 맞혀 보세요!\n' +
-            getSongQuizOpeningHint(song) + '\n' +
-            '정답은 채팅으로 노래 제목을 입력하면 돼요.\n' +
-            '!힌트 — 추가 정보 공개 / !포기 — 정답 공개';
-    }
-
-    function shuffleString(s) {
-        var arr = String(s || '').split('');
-        for (var i = arr.length - 1; i > 0; i--) {
-            var j = Math.floor(Math.random() * (i + 1));
-            var tmp = arr[i];
-            arr[i] = arr[j];
-            arr[j] = tmp;
-        }
-        return arr.join('');
-    }
-
-    function chosungOf(text) {
-        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
-        var out = '';
-        for (var i = 0; i < (text || '').length; i++) {
-            var c = text.charCodeAt(i);
-            if (c >= 0xAC00 && c <= 0xD7A3) {
-                var idx = Math.floor((c - 0xAC00) / 588);
-                out += initials[idx] || '';
-            } else {
-                out += text.charAt(i);
-            }
-        }
-        return out;
-    }
-
     function difficultyLabel(difficulty) {
         if (difficulty === 'easy') return '쉬움 (+5 EXP)';
         if (difficulty === 'hard') return '어려움 (+20 EXP)';
@@ -343,4 +277,142 @@
         { code: '하영시', hour: 9, minute: 29 },
         { code: '지선시', hour: 11, minute: 23 },
         { code: '규리시', hour: 12, minute: 27 },
-        { code: '111', 
+        { code: '111', hour: 1, minute: 11 },
+        { code: '222', hour: 2, minute: 22 },
+        { code: '333', hour: 3, minute: 33 },
+        { code: '444', hour: 4, minute: 44 },
+        { code: '555', hour: 5, minute: 55 },
+        { code: '데뷔시', hour: 1, minute: 24 },
+        { code: '약속시', hour: 21, minute: 0 },
+        { code: '0000', hour: 0, minute: 0 },
+        { code: '1111', hour: 11, minute: 11 }
+    ];
+
+    // =========================================================
+    // TIME FUNCTIONS
+    // =========================================================
+
+    function nowMs() {
+        return new Date().getTime();
+    }
+
+    function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+    }
+
+    function kstDay(ms) {
+        var d = new Date((ms || nowMs()) + 9 * 3600000);
+
+        return d.getUTCFullYear() + '-' +
+            pad2(d.getUTCMonth() + 1) + '-' +
+            pad2(d.getUTCDate());
+    }
+
+    function kstHourMinute(ms) {
+        var d = new Date((ms || nowMs()) + 9 * 3600000);
+
+        return {
+            hour: d.getUTCHours(),
+            minute: d.getUTCMinutes()
+        };
+    }
+
+    // =========================================================
+    // LEVEL
+    // =========================================================
+
+    function levelForExp(exp) {
+        return Math.floor(
+            Math.sqrt(Math.max(0, exp) / 100)
+        ) + 1;
+    }
+
+    function expForLevel(level) {
+        var step = Math.max(1, level) - 1;
+        return 100 * step * step;
+    }
+
+    // =========================================================
+    // USER IDENTITY
+    // =========================================================
+
+    function identityOf(msg) {
+        var author = msg.author || {};
+        var hash = author.hash;
+
+        if (hash) {
+            return 'h:' + hash;
+        }
+
+        return 'n:' + msg.room + ':' +
+            (author.name || '알수없음');
+    }
+
+    function displayNameOf(msg) {
+        var name = (msg.author && msg.author.name) || '알수없음';
+
+        return String(name).replace(/^\s+|\s+$/g, '');
+    }
+
+    // =========================================================
+    // UTILITIES
+    // =========================================================
+
+    function matchMember(text) {
+        var raw = String(text || '')
+            .replace(/\s/g, '')
+            .toLowerCase();
+
+        if (!raw) return null;
+
+        var exact = null;
+        var partial = [];
+
+        for (var i = 0; i < MEMBERS.length; i++) {
+            var flat = MEMBERS[i]
+                .replace(/\s/g, '')
+                .toLowerCase();
+
+            if (flat === raw) {
+                exact = MEMBERS[i];
+            } else if (flat.indexOf(raw) >= 0) {
+                partial.push(MEMBERS[i]);
+            }
+        }
+
+        if (exact) return exact;
+        if (partial.length === 1) return partial[0];
+
+        return null;
+    }
+
+    function parseDateInput(text) {
+        var raw = String(text || '').replace(/\s/g, '');
+
+        var m = raw.match(
+            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
+        );
+
+        if (!m) return null;
+
+        var year = Number(m[1]);
+        var month = Number(m[2]);
+        var day = Number(m[3]);
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+
+        var probe = new Date(Date.UTC(year, month - 1, day));
+
+        if (
+            probe.getUTCFullYear() !== year ||
+            probe.getUTCMonth() + 1 !== month ||
+            probe.getUTCDate() !== day
+        ) {
+            return null;
+        }
+
+        return year + '-' + pad2(month) + '-' + pad2(day);
+    }
+
