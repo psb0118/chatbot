@@ -1899,16 +1899,7 @@
             if (kind === 'join') {
                 rec.joins = (rec.joins || 0) + 1;
 
-                var welcome = rec.joins === 1
-                    ? '\n🍀 안녕하세요! 어서 오세요.\n이곳에서 즐겁고 좋은 시간 보내세요!\n공지사항도 꼭 확인해 주세요.'
-                    : '';
-
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                say(msg, '🍀 안녕하세요! 어서 오세요.');
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
