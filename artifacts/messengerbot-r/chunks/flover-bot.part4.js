@@ -1,4 +1,3 @@
-            return;
         }
 
         rec[period] = true;
@@ -303,7 +302,7 @@
 
     function handleAdminCheck(db, msg) {
         var identity = identityOf(msg);
-        var linkedId = db.links[identity];
+        var linkedId = linkedUserId(db, msg);
         var isAdmin = isTimeBypassAdmin(db, msg);
         var lines = ['[ 관리자 확인 ]'];
         lines.push('현재 계정: ' + (linkedId || '미가입'));
@@ -395,14 +394,3 @@
             db.settings = { expDailyCap: 0, expRoomCap: 0 };
         var sub = args[0];
         var n = parseInt(args[1], 10);
-        if (sub === '일일') {
-            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
-            db.settings.expDailyCap = n;
-            say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
-        } else if (sub === '방') {
-            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 방 <숫자>'); return; }
-            db.settings.expRoomCap = n;
-            say(msg, '방 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
-        } else if (sub === '상태') {
-            say(msg,
-                '[ EXP 상한 ]\n' +
