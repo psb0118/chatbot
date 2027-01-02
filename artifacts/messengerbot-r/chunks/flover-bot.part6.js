@@ -1,4 +1,22 @@
         }
+        db.dailyQuizScores[userId].count = (db.dailyQuizScores[userId].count || 0) + 1;
+        delete db.dailyQuizRooms[room];
+        saveDb(db);
+        say(msg, '정답입니다! 오늘의 일일 퀴즈 완료 🎉\n' + song.title + '\n+50 EXP 적립!\n주간 순위: !일일퀴즈순위');
+        return true;
+    }
+
+    function handleDailyQuizRanking(db, msg) {
+        var wk = currentWeekKey();
+        var rows = [];
+        for (var id in db.dailyQuizScores || {}) {
+            if (!db.dailyQuizScores.hasOwnProperty(id)) continue;
+            var s = db.dailyQuizScores[id];
+            if (!s || s.week !== wk) continue;
+            var u = db.users[id];
+            if (!u) continue;
+            rows.push({ name: u.name, count: s.count || 0 });
+        }
         rows.sort(function (a, b) { return b.count - a.count; });
         if (rows.length === 0) {
             say(msg, '이번 주 일일 퀴즈 정답 기록이 없어요.');
@@ -121,29 +139,6 @@
         var text = msg.content.replace(/^\s+|\s+$/g, '');
 
         if (!text) return;
-
-        // 오픈채팅 입장 환영 메시지 수신 여부 진단
-        // 일반 대화나 다른 메시지는 기록하지 않고, 지정된 환영 문구만 기록합니다.
-        if (text.indexOf('플하! 와주셔서 감사합니다') !== -1) {
-            var welcomeAuthor = '';
-            var welcomeAuthorKeys = '';
-            try {
-                if (msg.author) {
-                    welcomeAuthor = String(msg.author.name || msg.author.nickname || '');
-                    welcomeAuthorKeys = Object.keys(msg.author).join(',');
-                }
-            } catch (welcomeDebugError) {
-                welcomeAuthor = '작성자 정보 확인 실패';
-            }
-
-            Log.i(
-                '[입장진단] 환영 메시지 수신' +
-                ' | room=' + String(msg.room || '') +
-                ' | author=' + welcomeAuthor +
-                ' | authorKeys=' + welcomeAuthorKeys +
-                ' | content=' + text
-            );
-        }
 
         var db = loadDb();
         var command = '';
