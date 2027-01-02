@@ -1,38 +1,3 @@
-        for (var i = 0; i < MEMBERS.length; i++) {
-            var flat = MEMBERS[i]
-                .replace(/\s/g, '')
-                .toLowerCase();
-
-            if (flat === raw) {
-                exact = MEMBERS[i];
-            } else if (flat.indexOf(raw) >= 0) {
-                partial.push(MEMBERS[i]);
-            }
-        }
-
-        if (exact) return exact;
-        if (partial.length === 1) return partial[0];
-
-        return null;
-    }
-
-    function parseDateInput(text) {
-        var raw = String(text || '').replace(/\s/g, '');
-
-        var m = raw.match(
-            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
-        );
-
-        if (!m) return null;
-
-        var year = Number(m[1]);
-        var month = Number(m[2]);
-        var day = Number(m[3]);
-
-        if (month < 1 || month > 12 || day < 1 || day > 31) {
-            return null;
-        }
-
         var probe = new Date(Date.UTC(year, month - 1, day));
 
         if (
@@ -74,7 +39,7 @@
 
     function emptyDb() {
         return {
-            version: 5,
+            version: 6,
             users: {},
             links: {},
             songQuizRooms: {},
@@ -82,39 +47,46 @@
             memberQuizScores: {},
             chosungQuizScores: {},
             joinLog: {},
+            joinEvents: [],
             unmatchedJoinLeave: [],
             roomExp: {},
-            birthdayAnnouncedDate: '',
-            timetableReminded: { date: '', slot: -1 },
+            birthdayAnnounced: {},
+            timetableReminded: {},
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
             timeBypassActive: false,
             messageCount: 0,
             dailyQuizRooms: {},
             dailyQuizScores: {},
-            lastMonthAnnounced: '',
+            lastMonthAnnounced: {},
             adminAlerts: []
         };
     }
 
     function loadDb() {
         var raw = null;
+        var loadFailed = false;
 
         try {
             if (Database.exists(CONFIG.DB_NAME)) {
                 raw = Database.readObject(CONFIG.DB_NAME);
+                if (!raw || typeof raw !== 'object') loadFailed = true;
             }
         } catch (e) {
+            loadFailed = true;
             Log.e('DB 읽기 실패: ' + e, false);
         }
 
         if (!raw || typeof raw !== 'object') {
-            return emptyDb();
+            var empty = emptyDb();
+            // 읽기 오류 때 빈 DB로 원본을 덮어쓰지 않도록 표시합니다.
+            if (loadFailed) empty._loadFailed = true;
+            return empty;
         }
 
         var db = emptyDb();
 
-        db.version = raw.version || 5;
+        db.version = 6;
 
         db.users = raw.users &&
             typeof raw.users === 'object'
@@ -176,22 +148,23 @@
             ? raw.unmatchedJoinLeave
             : [];
 
+        db.joinEvents = Array.isArray(raw.joinEvents) ? raw.joinEvents : [];
+
         db.roomExp = raw.roomExp &&
             typeof raw.roomExp === 'object'
             ? raw.roomExp
             : {};
 
-        db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
-            ? raw.birthdayAnnouncedDate : '';
+        db.birthdayAnnounced = raw.birthdayAnnounced &&
+            typeof raw.birthdayAnnounced === 'object'
+            ? raw.birthdayAnnounced
+            : {};
 
-        if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
-            db.timetableReminded = {
-                date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
-                slot: typeof raw.timetableReminded.slot === 'number' ? raw.timetableReminded.slot : -1
-            };
-        } else {
-            db.timetableReminded = { date: '', slot: -1 };
-        }
+        db.timetableReminded = raw.timetableReminded &&
+            typeof raw.timetableReminded === 'object' &&
+            !Array.isArray(raw.timetableReminded)
+            ? raw.timetableReminded
+            : {};
 
         db.backup = (raw.backup && typeof raw.backup === 'object')
             ? raw.backup
@@ -218,8 +191,11 @@
         db.dailyQuizScores = raw.dailyQuizScores && typeof raw.dailyQuizScores === 'object'
             ? raw.dailyQuizScores : {};
 
-        db.lastMonthAnnounced = typeof raw.lastMonthAnnounced === 'string'
-            ? raw.lastMonthAnnounced : '';
+        db.lastMonthAnnounced = raw.lastMonthAnnounced &&
+            typeof raw.lastMonthAnnounced === 'object' &&
+            !Array.isArray(raw.lastMonthAnnounced)
+            ? raw.lastMonthAnnounced
+            : {};
 
         db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
 
@@ -227,6 +203,10 @@
     }
 
     function saveDb(db) {
+        if (db && db._loadFailed) {
+            Log.e('DB 읽기 실패 상태라 저장을 막았습니다.', false);
+            return false;
+        }
         try {
             Database.writeObject(CONFIG.DB_NAME, db);
             return true;
@@ -297,6 +277,16 @@
             db.unmatchedJoinLeave = kept;
         }
 
+        // 입퇴장 이벤트: 30일 지난 항목 제거
+        if (Array.isArray(db.joinEvents)) {
+            var keptEvents = [];
+            for (var ei = 0; ei < db.joinEvents.length; ei++) {
+                var ev = db.joinEvents[ei];
+                if (ev && typeof ev.at === 'number' && ev.at >= cutoff) keptEvents.push(ev);
+            }
+            db.joinEvents = keptEvents.slice(-500);
+        }
+
         // 오답 노트: 30일 지난 항목 제거
         for (var id in db.users || {}) {
             if (!db.users.hasOwnProperty(id)) continue;
@@ -320,20 +310,28 @@
         return d.getUTCFullYear() + '-W' + week;
     }
 
-    function announceMonthlyTop(db, msg) {
+    function currentMonthKey() {
         var d = new Date(nowMs() + 9 * 3600000);
-        var key = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
-        if (db.lastMonthAnnounced === key) return;
-        db.lastMonthAnnounced = key;
+        return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
+    }
+
+    function announceMonthlyTop(db, msg) {
+        var key = currentMonthKey();
+        var room = quizRoomKey(msg);
+        if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
+            db.lastMonthAnnounced = {};
+        if (db.lastMonthAnnounced[room] === key) return;
         var rows = [];
         for (var id in db.users || {}) {
             if (!db.users.hasOwnProperty(id)) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, exp: u.totalExp || 0 });
+            var exp = u.expMonthKey === key ? (u.monthExp || 0) : 0;
+            rows.push({ name: u.name, exp: exp });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
-        if (rows.length < 3) return;
+        if (rows.length < 3 || rows[0].exp <= 0) return;
+        db.lastMonthAnnounced[room] = key;
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
@@ -346,6 +344,12 @@
             0,
             (user.totalExp || 0) + amount
         );
+        var mk = currentMonthKey();
+        if (user.expMonthKey !== mk) {
+            user.expMonthKey = mk;
+            user.monthExp = 0;
+        }
+        user.monthExp = Math.max(0, (user.monthExp || 0) + amount);
     }
 
     function recordActivity(db, msg) {
@@ -379,3 +383,26 @@
         }
 
         if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        var today = day;
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }

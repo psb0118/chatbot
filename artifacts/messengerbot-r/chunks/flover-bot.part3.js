@@ -1,26 +1,3 @@
-            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
-            var room = quizRoomKey(msg);
-            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
-                db.roomExp[room] = {};
-            if (db.roomExp[room].date !== day) {
-                db.roomExp[room] = { date: day, amount: 0 };
-            }
-            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
-                return;
-            }
-            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
-        }
-
-        var today = day;
-        if (user.lastStreakDate !== today) {
-            var yesterday = kstDay(now - 86400000);
-            if (user.lastStreakDate === yesterday) {
-                user.streakDays = (user.streakDays || 0) + 1;
-            } else {
-                user.streakDays = 1;
-            }
-            user.lastStreakDate = today;
-        }
 
         user.lastMessageAt = now;
         addExp(user, CONFIG.EXP_PER_MESSAGE);
@@ -104,18 +81,14 @@
 
         var identity = identityOf(msg);
         var linked = db.links[identity];
-
-        if (linked && linked !== code && db.users[linked]) {
-            say(msg, '이미 다른 회원번호로 연결되어 있어요.');
-            return;
-        }
+        var changed = !!(linked && linked !== code && db.users[linked]);
 
         db.links[identity] = code;
-
         saveDb(db);
 
         say(
             msg,
+            (changed ? '기존 연결을 새 회원번호로 바꿨어요.\n' : '') +
             '🔗 연동 완료 🍀\n👤 이름 : ' + user.name +
             '\n🆔 회원번호 : ' + code
         );
@@ -247,8 +220,19 @@
         }
 
         var before = user.name;
+        var oldIdentity = identityOf(msg);
+        var oldId = db.links[oldIdentity];
 
         user.name = name;
+
+        // hash가 없는 구버전 앱에서도 이름 변경 뒤 같은 계정으로 이어지게 합니다.
+        if (!(msg.author && msg.author.hash) && oldId) {
+            var newIdentity = 'n:' + msg.room + ':' + name;
+            if (oldIdentity !== newIdentity) {
+                delete db.links[oldIdentity];
+                db.links[newIdentity] = oldId;
+            }
+        }
 
         saveDb(db);
 
@@ -280,8 +264,33 @@
     // TIMETABLE
     // =========================================================
 
+    function slotHour12(slot) {
+        var h = slot.hour % 12;
+        return h === 0 ? 12 : h;
+    }
+
+    function slotPeriod(slot) {
+        return slot.hour < 12 ? 'AM' : 'PM';
+    }
+
+    function slotTimeText(slot, period) {
+        return (period || slotPeriod(slot)) + ' ' +
+            pad2(slotHour12(slot)) + ':' + pad2(slot.minute);
+    }
+
+    function slotBothText(slot) {
+        return 'AM ' + pad2(slotHour12(slot)) + ':' + pad2(slot.minute) +
+            ' / PM ' + pad2(slotHour12(slot)) + ':' + pad2(slot.minute);
+    }
+
+    function slotOccurrenceHour(slot, period) {
+        var h12 = slotHour12(slot);
+        var base = h12 === 12 ? 0 : h12;
+        return period === 'PM' ? base + 12 : base;
+    }
+
     function timeText(slot) {
-        return pad2(slot.hour) + ':' + pad2(slot.minute);
+        return slotBothText(slot);
     }
 
     function findSlot(text) {
@@ -313,8 +322,14 @@
         return false;
     }
 
+    function requireAdmin(db, msg) {
+        if (isTimeBypassAdmin(db, msg)) return true;
+        say(msg, '관리자만 사용할 수 있어요.');
+        return false;
+    }
+
     function handleTimeBypass(db, msg) {
-        if (!isTimeBypassAdmin(db, msg)) {
+        if (!requireAdmin(db, msg)) {
             return;
         }
 
@@ -343,15 +358,19 @@
     function claimSlot(db, msg, slot) {
         var now = nowMs();
         var hm = kstHourMinute(now);
+        var period = hm.hour < 12 ? 'AM' : 'PM';
+        var expectedHour = slotOccurrenceHour(slot, period);
 
         if (!db.timeBypassActive && (
-            hm.hour !== slot.hour ||
+            hm.hour !== expectedHour ||
             hm.minute !== slot.minute
         )) {
+            var nowHour12 = hm.hour % 12;
+            if (nowHour12 === 0) nowHour12 = 12;
             say(
                 msg,
-                '⏰ 지금은 ' + pad2(hm.hour) + ':' + pad2(hm.minute) + ' (KST) 이에요.\n' +
-                slot.code + ' 시공표는 ' + timeText(slot) + ' 에만 적중해요.'
+                '⏰ 지금은 ' + period + ' ' + pad2(nowHour12) + ':' + pad2(hm.minute) + ' (KST) 이에요.\n' +
+                slot.code + ' 시공표는 ' + slotBothText(slot) + ' 에 적중해요.'
             );
             return;
         }
@@ -365,17 +384,25 @@
 
         var today = kstDay(now);
         if (!user.timeSlots) user.timeSlots = {};
-        if (user.timeSlots[slot.code] === today) {
-            say(msg, '⏳ 〈' + slot.code + '〉 은 오늘 이미 받았어요. 내일 다시 만나요 🍀');
-            return;
+        var rec = user.timeSlots[slot.code];
+
+        // 예전에는 날짜 문자열만 저장했습니다. 오늘 기록이면 원래 시간대만 인정합니다.
+        if (typeof rec === 'string') {
+            if (rec === today) {
+                var oldPeriod = slotPeriod(slot);
+                rec = {
+                    date: today,
+                    AM: oldPeriod === 'AM',
+                    PM: oldPeriod === 'PM'
+                };
+            } else {
+                rec = null;
+            }
+        }
+        if (!rec || typeof rec !== 'object' || rec.date !== today) {
+            rec = { date: today, AM: false, PM: false };
         }
 
-        user.timeSlots[slot.code] = today;
-        addExp(user, CONFIG.TIMETABLE_EXP);
-        saveDb(db);
-
-        say(
-            msg,
-            '⏳ 시공표 적중!\n' +
-            slot.code +
-            ' +' + CONFIG.TIMETABLE_EXP + ' EXP\n' +
+        if (rec[period]) {
+            say(msg, '⏳ 〈' + slot.code + '〉 ' + period + ' 은 오늘 이미 받았어요.\n' +
+                slotBothText(slot) + ' 중 반대 시간대에 다시 받을 수 있어요 🍀');
