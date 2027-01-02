@@ -1,3 +1,19 @@
+            if (rec === today) {
+                var oldPeriod = slotPeriod(slot);
+                rec = {
+                    date: today,
+                    AM: oldPeriod === 'AM',
+                    PM: oldPeriod === 'PM'
+                };
+            } else {
+                rec = null;
+            }
+        }
+        if (!rec || typeof rec !== 'object' || rec.date !== today) {
+            rec = { date: today, AM: false, PM: false };
+        }
+
+        if (rec[period]) {
             say(msg, '⏳ 〈' + slot.code + '〉 ' + period + ' 은 오늘 이미 받았어요.\n' +
                 slotBothText(slot) + ' 중 반대 시간대에 다시 받을 수 있어요 🍀');
             return;
@@ -373,20 +389,3 @@
         db.adminAlerts = Array.isArray(d.adminAlerts) ? d.adminAlerts : [];
         saveDb(db);
         say(msg, '백업 데이터를 복원했어요.\n백업 시각: ' + formatKst(db.backup.at));
-    }
-
-    function handleBackupInfo(db, msg) {
-        if (!db.backup || typeof db.backup.json !== 'string') {
-            say(msg, '백업이 없어요. !백업 으로 생성해 주세요.');
-            return;
-        }
-        say(msg, '백업 시각: ' + formatKst(db.backup.at));
-    }
-
-    function handleCap(db, msg, args) {
-        if (!db.settings || typeof db.settings !== 'object')
-            db.settings = { expDailyCap: 0, expRoomCap: 0 };
-        var sub = args[0];
-        var n = parseInt(args[1], 10);
-        if (sub === '일일') {
-            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
