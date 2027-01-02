@@ -230,6 +230,34 @@ class SmokeTests(unittest.TestCase):
         main.on_message(chat)
         self.assertTrue(any("초대되었어요" in e["text"] for e in main.db["unmatchedJoinLeave"]))
 
+    def test_join_leave_stats_commands(self):
+        main.db["joinLog"] = {
+            "r1": {"철수": {"joins": 2, "leaves": 1}, "영희": {"joins": 1, "leaves": 0}},
+            "r2": {"철수": {"joins": 1, "leaves": 0}, "민수": {"joins": 3, "leaves": 2}},
+        }
+        chat = FakeChat(uid="874728", room="r1")
+        main.handle_command(chat, "!입퇴장 방", "874728")
+        self.assertTrue(any("(이 방)" in r for r in chat.replies))
+        self.assertFalse(any("민수" in r for r in chat.replies))
+        self.assertTrue(any("철수 — 입장 2회 · 퇴장 1회" in r for r in chat.replies))
+
+        chat_all = FakeChat(uid="874728", room="r1")
+        main.handle_command(chat_all, "!입퇴장", "874728")
+        self.assertTrue(any("(전체)" in r for r in chat_all.replies))
+        self.assertTrue(any("1위. 민수 — 입장 3회 · 퇴장 2회" in r for r in chat_all.replies))
+        self.assertTrue(any("철수 — 입장 3회 · 퇴장 1회" in r for r in chat_all.replies))
+
+    def test_unmatched_join_leave_commands(self):
+        main.db["unmatchedJoinLeave"] = [{"text": "철수님이 방에 초대되었어요", "at": 0}]
+        chat = FakeChat(uid="874728")
+        main.handle_command(chat, "!입퇴장미집계", "874728")
+        self.assertTrue(any("1. 철수님이 방에 초대되었어요" in r for r in chat.replies))
+        main.handle_command(chat, "!입퇴장미집계초기화", "874728")
+        self.assertEqual(main.db["unmatchedJoinLeave"], [])
+        chat2 = FakeChat(uid="874728")
+        main.handle_command(chat2, "!입퇴장미집계", "874728")
+        self.assertTrue(any("후보가 없어요" in r for r in chat2.replies))
+
 
 if __name__ == "__main__":
     unittest.main()

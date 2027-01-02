@@ -442,6 +442,12 @@ def handle_command(chat, text, uid):
         handle_members(chat)
     elif cmd == "역사":
         handle_history(chat)
+    elif cmd == "입퇴장":
+        handle_join_leave_stats(chat, args[0] if args else None)
+    elif cmd == "입퇴장미집계":
+        handle_unmatched_join_leave(chat)
+    elif cmd == "입퇴장미집계초기화":
+        handle_unmatched_join_leave_clear(chat)
     elif cmd == "시간확인":
         handle_time_check(chat, uid)
     elif cmd == "출석":
@@ -723,6 +729,10 @@ def handle_help(chat):
         "!프로필 <이름> — 멤버 프로필\n"
         "!멤버 — 멤버 목록\n"
         "!역사 — 오늘의 역사\n"
+        "!입퇴장 — 입장/퇴장 기록 (전체)\n"
+        "!입퇴장 방 — 이 방의 입장/퇴장 기록\n"
+        "!입퇴장미집계 — 집계되지 않은 후보 목록\n"
+        "!입퇴장미집계초기화 — 후보 목록 비우기\n"
         "!출석 — 출석\n"
         "!백업 — 백업\n"
         "!강퇴 <번호> — 차단 + 강퇴 시도 (관리자)\n"
@@ -787,6 +797,63 @@ def handle_banlist(chat):
         return
     ids = list(banned.keys())
     chat.reply("🚫 차단 목록 (" + str(len(ids)) + "명)\n· " + "\n· ".join(ids))
+
+
+# ---- 입퇴장 통계 / 미집계 후보 ----
+def handle_join_leave_stats(chat, scope=None):
+    room = safe_room_id(chat)
+    if scope in ("방", "room"):
+        rooms = [room]
+    else:
+        rooms = list((db.get("joinLog") or {}).keys())
+    agg = {}
+    for r in rooms:
+        rlog = (db.get("joinLog") or {}).get(r)
+        if not isinstance(rlog, dict):
+            continue
+        for n, rec in rlog.items():
+            if not isinstance(rec, dict):
+                continue
+            row = agg.setdefault(n, {"joins": 0, "leaves": 0})
+            row["joins"] += rec.get("joins", 0) or 0
+            row["leaves"] += rec.get("leaves", 0) or 0
+    if not agg:
+        chat.reply("아직 입장/퇴장 기록이 없어요.")
+        return
+    names = sorted(
+        agg.keys(),
+        key=lambda n: (-(agg[n]["joins"] + agg[n]["leaves"]), n),
+    )
+    title = (
+        "[ 입장 / 퇴장 기록 (이 방) ]"
+        if scope in ("방", "room")
+        else "[ 입장 / 퇴장 기록 (전체) ]"
+    )
+    lines = [title]
+    for i, n in enumerate(names[:20]):
+        row = agg[n]
+        lines.append(
+            "%d위. %s — 입장 %d회 · 퇴장 %d회"
+            % (i + 1, n, row["joins"], row["leaves"])
+        )
+    chat.reply("\n".join(lines))
+
+
+def handle_unmatched_join_leave(chat):
+    lst = db.get("unmatchedJoinLeave") or []
+    if not lst:
+        chat.reply("집계되지 않은 입장/퇴장 후보가 없어요.")
+        return
+    lines = ["[ 집계되지 않은 후보 ]"]
+    for i, e in enumerate(lst[:30]):
+        t = e if isinstance(e, str) else (e.get("text", "") if isinstance(e, dict) else "")
+        lines.append("%d. %s" % (i + 1, t))
+    chat.reply("\n".join(lines))
+
+
+def handle_unmatched_join_leave_clear(chat):
+    db["unmatchedJoinLeave"] = []
+    chat.reply("집계되지 않은 후보 목록을 비웠어요.")
 
 
 # ---- 입퇴장 (이벤트 + 시스템 메시지 파싱) ----
