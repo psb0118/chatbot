@@ -379,30 +379,3 @@
         if (difficulty === 'hard') return '어려움 (+20 EXP)';
         return '보통 (+10 EXP)';
     }
-
-    function normalizeDifficulty(value) {
-        var v = String(value || '').trim();
-        if (v === '쉬움' || v === 'easy') return 'easy';
-        if (v === '어려움' || v === 'hard') return 'hard';
-        return 'normal';
-    }
-
-    function quizReward(difficulty) {
-        if (difficulty === 'easy') return 5;
-        if (difficulty === 'hard') return 20;
-        return 10;
-    }
-
-    function handleSongQuiz(db, msg, mode, difficulty) {
-        var user = needUser(db, msg);
-        if (!user) return;
-        mode = mode || 'song';
-        difficulty = normalizeDifficulty(difficulty);
-        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
-        var room = quizRoomKey(msg);
-        if (db.songQuizRooms[room]) {
-            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
-            return;
-        }
-        var dailyActive = db.dailyQuizRooms && db.dailyQuizRooms[room];
-        if (dailyActive && dailyActive.date === kstDay(nowMs())) {
