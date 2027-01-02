@@ -584,7 +584,7 @@
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) return false;
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
-        var userId = db.links[identityOf(msg)];
+        var userId = linkedUserId(db, msg);
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
@@ -751,8 +751,45 @@
             return 'h:' + hash;
         }
 
-        return 'n:' + msg.room + ':' +
-            (author.name || '알수없음');
+        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
+        // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
+        var name = String(author.name || '알수없음').replace(/^\\s+|\\s+$/g, '');
+        return 'n:' + name;
+    }
+
+    function linkedUserId(db, msg) {
+        var identity = identityOf(msg);
+        var direct = db.links[identity];
+        if (direct && db.users[direct]) return direct;
+
+        // 이전 버전의 'n:방이름:닉네임' 연결을 새 전역 키로 안전하게 이전합니다.
+        if (identity.indexOf('n:') !== 0) return null;
+        var name = identity.substring(2);
+        var legacyIds = {};
+        var legacyKeys = [];
+
+        for (var key in db.links) {
+            if (!db.links.hasOwnProperty(key)) continue;
+            if (key.indexOf('n:') !== 0 || key === identity) continue;
+            if (key.slice(-(name.length + 1)) !== ':' + name) continue;
+
+            var id = db.links[key];
+            if (id && db.users[id]) {
+                legacyIds[id] = true;
+                legacyKeys.push(key);
+            }
+        }
+
+        var ids = Object.keys(legacyIds);
+        if (ids.length > 1) return false; // 동명이인 계정을 임의로 합치지 않습니다.
+        if (ids.length === 1) {
+            db.links[identity] = ids[0];
+            for (var i = 0; i < legacyKeys.length; i++) {
+                delete db.links[legacyKeys[i]];
+            }
+            return ids[0];
+        }
+        return null;
     }
 
     function displayNameOf(msg) {
@@ -1049,7 +1086,7 @@
     // =========================================================
 
     function currentUser(db, msg) {
-        var id = db.links[identityOf(msg)];
+        var id = linkedUserId(db, msg);
 
         if (!id || !db.users[id]) {
             return null;
@@ -1236,7 +1273,12 @@
 
     function handleSignUp(db, msg) {
         var identity = identityOf(msg);
-        var linked = db.links[identity];
+        var linked = linkedUserId(db, msg);
+
+        if (linked === false) {
+            say(msg, '같은 닉네임으로 연결된 기존 계정이 여러 개 있어요. 중복 가입을 막기 위해 가입을 중단했어요. 기존 회원번호로 !연동을 진행해 주세요.');
+            return;
+        }
 
         if (linked && db.users[linked]) {
             say(
@@ -1445,7 +1487,7 @@
 
         var before = user.name;
         var oldIdentity = identityOf(msg);
-        var oldId = db.links[oldIdentity];
+        var oldId = linkedUserId(db, msg);
 
         user.name = name;
 
@@ -1530,7 +1572,7 @@
     }
 
     function isTimeBypassAdmin(db, msg) {
-        var linkedId = db.links[identityOf(msg)];
+        var linkedId = linkedUserId(db, msg);
         if (!linkedId || !db.users[linkedId]) return false;
 
         var admins = CONFIG.ADMIN_USER_IDS || [];
@@ -1935,7 +1977,7 @@
 
     function handleAdminCheck(db, msg) {
         var identity = identityOf(msg);
-        var linkedId = db.links[identity];
+        var linkedId = linkedUserId(db, msg);
         var isAdmin = isTimeBypassAdmin(db, msg);
         var lines = ['[ 관리자 확인 ]'];
         lines.push('현재 계정: ' + (linkedId || '미가입'));
