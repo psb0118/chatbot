@@ -1,4 +1,3 @@
-            if (rec === today) {
                 var oldPeriod = slotPeriod(slot);
                 rec = {
                     date: today,
@@ -22,8 +21,7 @@
         rec[period] = true;
         user.timeSlots[slot.code] = rec;
         addExp(user, CONFIG.TIMETABLE_EXP);
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         say(
             msg,
             '⏳ 시공표 적중! (' + slotTimeText(slot, period) + ')\n' +
@@ -172,44 +170,43 @@
     function handleJoinLeave(db, msg, names, kind) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
-        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
-            db.joinLog[room] = {};
+        if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object') db.joinLog[room] = {};
         var roomLog = db.joinLog[room];
-
         if (!Array.isArray(db.joinEvents)) db.joinEvents = [];
-        var eventAt = nowMs();
-
+        var eventAt = nowMs(), welcomeNeeded = false, leaveReplies = [];
         for (var i = 0; i < names.length; i++) {
-            var name = names[i];
-
-            if (!roomLog[name]) roomLog[name] = { joins: 0, leaves: 0 };
+            var name = names[i], duplicate = false;
+            var checkFrom = Math.max(0, db.joinEvents.length - 30);
+            for (var j = db.joinEvents.length - 1; j >= checkFrom; j--) {
+                var previous = db.joinEvents[j];
+                if (previous && previous.room === room && previous.name === name &&
+                    previous.kind === kind && typeof previous.at === 'number' &&
+                    Math.abs(eventAt - previous.at) <= 3000) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            if (!roomLog[name] || typeof roomLog[name] !== 'object' || Array.isArray(roomLog[name]))
+                roomLog[name] = { joins: 0, leaves: 0 };
             var rec = roomLog[name];
-
-            db.joinEvents.push({
-                at: eventAt,
-                room: room,
-                name: name,
-                kind: kind
-            });
-
+            db.joinEvents.push({ at: eventAt, room: room, name: name, kind: kind });
             if (kind === 'join') {
                 rec.joins = (rec.joins || 0) + 1;
-
-                say(msg, '🍀 안녕하세요! 어서 오세요.');
+                welcomeNeeded = true;
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
-
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                leaveReplies.push('👋 ' + name + '님이 나갔습니다 ' +
+                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)');
             }
         }
-
-        if (db.joinEvents.length > 500) {
-            db.joinEvents = db.joinEvents.slice(-500);
+        if (db.joinEvents.length > 500) db.joinEvents = db.joinEvents.slice(-500);
+        if (!saveDb(db)) {
+            say(msg, '입퇴장 기록을 저장하지 못했어요.');
+            return;
         }
+        if (welcomeNeeded) say(msg, '🍀 안녕하세요! 어서 오세요.');
+        for (var r = 0; r < leaveReplies.length; r++) say(msg, leaveReplies[r]);
     }
 
     function handleJoinLeaveStats(db, msg, scope) {
@@ -353,10 +350,16 @@
             dailyQuizRooms: db.dailyQuizRooms,
             dailyQuizScores: db.dailyQuizScores,
             lastMonthAnnounced: db.lastMonthAnnounced,
-            adminAlerts: db.adminAlerts
+            adminAlerts: db.adminAlerts,
+            adminIdentityPins: db.adminIdentityPins
         };
+        var previousBackup = db.backup;
         db.backup = { at: nowMs(), json: JSON.stringify(snapshot) };
-        saveDb(db);
+        if (!saveDb(db)) {
+            db.backup = previousBackup;
+            say(msg, '백업 데이터를 저장하지 못했어요.');
+            return;
+        }
         say(msg, '데이터를 백업했어요.\n백업 시각: ' + formatKst(db.backup.at));
     }
 
@@ -367,7 +370,13 @@
         }
         var d;
         try { d = JSON.parse(db.backup.json); } catch (e) { say(msg, '백업 데이터가 손상되었어요.'); return; }
-        db.users = d.users || {};
+        if (!d || typeof d !== 'object' || Array.isArray(d) ||
+            !d.users || typeof d.users !== 'object' || Array.isArray(d.users) ||
+            !d.links || typeof d.links !== 'object' || Array.isArray(d.links)) {
+            say(msg, '백업 데이터의 구조가 올바르지 않아 복원을 중단했어요.');
+            return;
+        }
+        db.users = d.users;
         db.links = d.links || {};
         db.songQuizRooms = d.songQuizRooms || {};
         db.songQuizScores = d.songQuizScores || {};
@@ -376,16 +385,3 @@
         db.joinLog = d.joinLog || {};
         db.joinEvents = Array.isArray(d.joinEvents) ? d.joinEvents : [];
         db.unmatchedJoinLeave = Array.isArray(d.unmatchedJoinLeave) ? d.unmatchedJoinLeave : [];
-        db.roomExp = d.roomExp || {};
-        db.birthdayAnnounced = d.birthdayAnnounced || {};
-        db.timetableReminded = d.timetableReminded || {};
-        db.settings = d.settings || db.settings;
-        db.timeBypassActive = d.timeBypassActive === true;
-        db.messageCount = typeof d.messageCount === 'number' ? d.messageCount : 0;
-        db.dailyQuizRooms = d.dailyQuizRooms || {};
-        db.dailyQuizScores = d.dailyQuizScores || {};
-        db.lastMonthAnnounced = d.lastMonthAnnounced && typeof d.lastMonthAnnounced === 'object'
-            ? d.lastMonthAnnounced : {};
-        db.adminAlerts = Array.isArray(d.adminAlerts) ? d.adminAlerts : [];
-        saveDb(db);
-        say(msg, '백업 데이터를 복원했어요.\n백업 시각: ' + formatKst(db.backup.at));
