@@ -1,50 +1,4 @@
-        }
-        return arr.join('');
-    }
-
-    function chosungOf(text) {
-        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
-        var out = '';
-        for (var i = 0; i < (text || '').length; i++) {
-            var c = text.charCodeAt(i);
-            if (c >= 0xAC00 && c <= 0xD7A3) {
-                var idx = Math.floor((c - 0xAC00) / 588);
-                out += initials[idx] || '';
-            } else {
-                out += text.charAt(i);
-            }
-        }
-        return out;
-    }
-
-    function difficultyLabel(difficulty) {
-        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
-        if (difficulty === 'hard') return '어려움 (+20 EXP)';
-        return '보통 (+10 EXP)';
-    }
-
-    function normalizeDifficulty(value) {
-        var v = String(value || '').trim();
-        if (v === '쉬움' || v === 'easy') return 'easy';
-        if (v === '어려움' || v === 'hard') return 'hard';
-        return 'normal';
-    }
-
-    function quizReward(difficulty) {
-        if (difficulty === 'easy') return 5;
-        if (difficulty === 'hard') return 20;
-        return 10;
-    }
-
-    function handleSongQuiz(db, msg, mode, difficulty) {
-        var user = needUser(db, msg);
-        if (!user) return;
-        mode = mode || 'song';
-        difficulty = normalizeDifficulty(difficulty);
-        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
-        var room = quizRoomKey(msg);
-        if (db.songQuizRooms[room]) {
-            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
+            say(msg, '이 방에는 진행 중인 일일 퀴즈가 있어요.\n먼저 일일 퀴즈를 끝내 주세요.');
             return;
         }
 
@@ -112,7 +66,16 @@
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
-            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈 또는 !초성퀴즈로 시작해 주세요.');
+            var daily = db.dailyQuizRooms && db.dailyQuizRooms[room];
+            var todayHint = kstDay(nowMs());
+            if (daily && daily.date === todayHint && SONGS[daily.songIndex]) {
+                daily.hintStage = Math.min((daily.hintStage || 0) + 1, 3);
+                saveDb(db);
+                say(msg, '[ 일일 퀴즈 추가 힌트 ' + daily.hintStage + ' ]\n' +
+                    getSongQuizHint(SONGS[daily.songIndex], daily.hintStage));
+                return;
+            }
+            say(msg, '현재 진행 중인 퀴즈가 없어요.\n!노래퀴즈, !앨범퀴즈, !연도퀴즈, !멤버퀴즈, !초성퀴즈 또는 !일일퀴즈로 시작해 주세요.');
             return;
         }
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) {
@@ -171,6 +134,15 @@
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
+            var daily = db.dailyQuizRooms && db.dailyQuizRooms[room];
+            var todayGiveUp = kstDay(nowMs());
+            if (daily && daily.date === todayGiveUp && SONGS[daily.songIndex]) {
+                var dailyAnswer = SONGS[daily.songIndex].title;
+                delete db.dailyQuizRooms[room];
+                saveDb(db);
+                say(msg, '일일 퀴즈 종료! 정답은 ' + dailyAnswer + ' 입니다.\n내일 다시 만나요 🍀');
+                return;
+            }
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
             return;
         }
@@ -184,6 +156,21 @@
         say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈 / !멤버퀴즈 / !초성퀴즈');
     }
 
+    function getQuizProblemSummary(quiz) {
+        if (quiz.kind === 'member') return '재배열: ' + quiz.shuffled;
+        var song = SONGS[quiz.songIndex];
+        if (!song) return '';
+        var mode = quiz.mode || 'song';
+        if (mode === 'chosung') return '초성: ' + chosungOf(song.title);
+        if (mode === 'album') {
+            var picks = getRelatedAlbumSongs(song).slice(0, 4);
+            if (picks.length === 0) picks = [song.title];
+            return '수록곡: ' + picks.join(', ');
+        }
+        if (mode === 'year') return '앨범: ' + getSongAlbumInfo(song).name;
+        return getSongQuizOpeningHint(song).replace(/\n+/g, ' / ');
+    }
+
     function handleSongQuizAnswer(db, msg, answer) {
         var room = quizRoomKey(msg);
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
@@ -194,6 +181,7 @@
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
+        var user = db.users[userId];
         var mode = quiz.mode || 'song';
         var expected = getQuizAnswerFromQuiz(quiz);
         var isCorrect;
@@ -225,7 +213,7 @@
         } else {
             if (!Array.isArray(user.quizWrong)) user.quizWrong = [];
             var wrongEntry = {
-                q: String(quiz.question || '').split('\n')[1] || '',
+                q: getQuizProblemSummary(quiz),
                 yours: String(answer || ''),
                 correct: getQuizAnswerFromQuiz(quiz),
                 at: nowMs()
@@ -239,18 +227,18 @@
     }
 
     function handleSongQuizRanking(db, msg) {
-        handleQuizRanking(db, msg, 'songQuizScores', '노래 퀴즈');
+        handleQuizRanking(db, msg, 'songQuizScores', '노래 퀴즈', '곡');
     }
 
     function handleMemberQuizRanking(db, msg) {
-        handleQuizRanking(db, msg, 'memberQuizScores', '멤버 퀴즈');
+        handleQuizRanking(db, msg, 'memberQuizScores', '멤버 퀴즈', '문제');
     }
 
     function handleChosungQuizRanking(db, msg) {
-        handleQuizRanking(db, msg, 'chosungQuizScores', '초성 퀴즈');
+        handleQuizRanking(db, msg, 'chosungQuizScores', '초성 퀴즈', '곡');
     }
 
-    function handleQuizRanking(db, msg, scoreKey, title) {
+    function handleQuizRanking(db, msg, scoreKey, title, unit) {
         var scores = db[scoreKey] || {};
         var rows = [];
         for (var id in scores) {
@@ -269,7 +257,7 @@
         }
         var lines = ['[ ' + title + ' 순위 ]'];
         for (var i = 0; i < rows.length && i < 10; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + '곡');
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].correct + (unit || '문제'));
         }
         say(msg, lines.join('\n'));
     }
@@ -378,4 +366,43 @@
 
         var exact = null;
         var partial = [];
+
+        for (var i = 0; i < MEMBERS.length; i++) {
+            var flat = MEMBERS[i]
+                .replace(/\s/g, '')
+                .toLowerCase();
+
+            if (flat === raw) {
+                exact = MEMBERS[i];
+            } else if (flat.indexOf(raw) >= 0) {
+                partial.push(MEMBERS[i]);
+            }
+        }
+
+        if (exact) return exact;
+        if (partial.length === 1) return partial[0];
+
+        return null;
+    }
+
+    function parseDateInput(text) {
+        var raw = String(text || '')
+            .replace(/\s/g, '')
+            .replace(/년/g, '-')
+            .replace(/월/g, '-')
+            .replace(/일/g, '');
+
+        var m = raw.match(
+            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
+        );
+
+        if (!m) return null;
+
+        var year = Number(m[1]);
+        var month = Number(m[2]);
+        var day = Number(m[3]);
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
 

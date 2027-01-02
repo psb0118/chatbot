@@ -179,32 +179,6 @@
     ];
 
     // =========================================================
-    // EXTRA COMMANDS
-    // =========================================================
-
-    var EXTRA_COMMANDS = [
-        '· !레벨 회원번호 — 해당 회원의 레벨 확인',
-        '· !멤버퀴즈 — 멤버 이름 맞히기',
-        '· !초성퀴즈 — 노래 제목 초성 맞히기',
-        '· !멤버퀴즈순위 / !초성퀴즈순위 — 퀴즈 순위',
-        '· !입퇴장 방 — 이 방의 입장/퇴장 기록',
-        '· !입퇴장미집계 — 집계되지 않은 후보 목록',
-        '· !입퇴장미집계초기화 — 후보 목록 비우기',
-        '· !관리자 / !관리자확인 — 관리자 여부 확인',
-        '· !시간확인 — 현재 KST 시간 확인',
-        '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
-        '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
-        '· !최애순위 — 최애 멤버 순위',
-        '· !프로필 멤버 — 멤버 프로필·생일·포지션',
-        '· !오늘의역사 — 오늘의 fromis_9 역사',
-        '· !오답노트 — 틀린 퀴즈 복습',
-        '· !방통계 — 방/전체 통계',
-        '· !데이터정보 — 데이터 현황',
-        '· !일일퀴즈 — 오늘의 일일 퀴즈',
-        '· !일일퀴즈순위 — 일일 퀴즈 주간 순위'
-    ];
-
-    // =========================================================
     // SONG QUIZ
     // =========================================================
 
@@ -250,9 +224,11 @@
             year = raw.substring(separator + 3).replace(/^\s+|\s+$/g, '');
         }
 
+        var yearMatch = year.match(/^\d{4}/);
+
         return {
             name: name,
-            year: /^\d{4}$/.test(year) ? year : '',
+            year: yearMatch ? yearMatch[0] : '',
             full: raw
         };
     }
@@ -379,3 +355,54 @@
             var tmp = arr[i];
             arr[i] = arr[j];
             arr[j] = tmp;
+        }
+        return arr.join('');
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+
+    function difficultyLabel(difficulty) {
+        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
+        if (difficulty === 'hard') return '어려움 (+20 EXP)';
+        return '보통 (+10 EXP)';
+    }
+
+    function normalizeDifficulty(value) {
+        var v = String(value || '').trim();
+        if (v === '쉬움' || v === 'easy') return 'easy';
+        if (v === '어려움' || v === 'hard') return 'hard';
+        return 'normal';
+    }
+
+    function quizReward(difficulty) {
+        if (difficulty === 'easy') return 5;
+        if (difficulty === 'hard') return 20;
+        return 10;
+    }
+
+    function handleSongQuiz(db, msg, mode, difficulty) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        mode = mode || 'song';
+        difficulty = normalizeDifficulty(difficulty);
+        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
+        var room = quizRoomKey(msg);
+        if (db.songQuizRooms[room]) {
+            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
+            return;
+        }
+        var dailyActive = db.dailyQuizRooms && db.dailyQuizRooms[room];
+        if (dailyActive && dailyActive.date === kstDay(nowMs())) {
