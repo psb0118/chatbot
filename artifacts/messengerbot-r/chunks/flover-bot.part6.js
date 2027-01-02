@@ -1,3 +1,37 @@
+            rows.push({ name: u.name, count: s.count || 0 });
+        }
+        rows.sort(function (a, b) { return b.count - a.count; });
+        if (rows.length === 0) {
+            say(msg, '이번 주 일일 퀴즈 정답 기록이 없어요.');
+            return;
+        }
+        var lines = ['[ 일일 퀴즈 주간 순위 ]'];
+        for (var i = 0; i < rows.length && i < 10; i++) {
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].count + '일');
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    // =========================================================
+    // USAGE
+    // =========================================================
+
+    function usageText(isAdmin) {
+        var lines = [
+            '[ FLOVER BOT 사용법 ]',
+            '',
+            '!가입 — 회원가입',
+            '!정보 — 내 정보',
+            '!연동 회원번호 — 계정 연동',
+            '!이름변경 이름 — 이름 변경',
+            '!레벨 [회원번호] — 레벨 확인',
+            '!최애 / !최애등록 멤버 / !최애순위',
+            '!입덕 / !입덕등록 날짜',
+            '!프로필 멤버 — 멤버 프로필',
+            '!추천곡 — 랜덤 추천곡',
+            '!오늘의역사 — 오늘의 fromis_9 역사',
+            '!노래퀴즈 / !앨범퀴즈 / !연도퀴즈',
+            '!멤버퀴즈 / !초성퀴즈',
             '!힌트 / !포기 — 진행 중인 퀴즈 힌트·정답',
             '!퀴즈순위 / !멤버퀴즈순위 / !초성퀴즈순위',
             '!일일퀴즈 / !일일퀴즈순위',
@@ -88,6 +122,29 @@
         var text = msg.content.replace(/^\s+|\s+$/g, '');
 
         if (!text) return;
+
+        // 오픈채팅 입장 환영 메시지 수신 여부 진단
+        // 일반 대화나 다른 메시지는 기록하지 않고, 지정된 환영 문구만 기록합니다.
+        if (text.indexOf('플하! 와주셔서 감사합니다') !== -1) {
+            var welcomeAuthor = '';
+            var welcomeAuthorKeys = '';
+            try {
+                if (msg.author) {
+                    welcomeAuthor = String(msg.author.name || msg.author.nickname || '');
+                    welcomeAuthorKeys = Object.keys(msg.author).join(',');
+                }
+            } catch (welcomeDebugError) {
+                welcomeAuthor = '작성자 정보 확인 실패';
+            }
+
+            Log.i(
+                '[입장진단] 환영 메시지 수신' +
+                ' | room=' + String(msg.room || '') +
+                ' | author=' + welcomeAuthor +
+                ' | authorKeys=' + welcomeAuthorKeys +
+                ' | content=' + text
+            );
+        }
 
         var db = loadDb();
         var command = '';
