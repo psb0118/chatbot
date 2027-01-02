@@ -1,3 +1,5 @@
+        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
+        if (difficulty === 'hard') return '어려움 (+20 EXP)';
         return '보통 (+10 EXP)';
     }
 
@@ -363,13 +365,3 @@
     // =========================================================
     // USER IDENTITY
     // =========================================================
-
-    function identityOf(msg) {
-        var author = msg.author || {};
-        var hash = author.hash;
-
-        if (hash) {
-            return 'h:' + hash;
-        }
-
-        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
