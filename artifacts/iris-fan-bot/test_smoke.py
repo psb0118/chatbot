@@ -5,6 +5,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import datetime, timezone
 
 # Fake iris module so main.py can be imported without irispy-client.
 iris_mod = types.ModuleType("iris")
@@ -57,8 +58,12 @@ class SmokeTests(unittest.TestCase):
         main.DB_PATH = path
         main.db = main.load_db()
         main.db_lock = __import__("threading").Lock()
+        self._orig_timetable = main.TIMETABLE
+        self._orig_kst_now = main.kst_now
 
     def tearDown(self):
+        main.TIMETABLE = self._orig_timetable
+        main.kst_now = self._orig_kst_now
         try:
             os.remove(main.DB_PATH)
         except OSError:
@@ -136,6 +141,20 @@ class SmokeTests(unittest.TestCase):
         chat = FakeChat(uid="874728")
         main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
         main.handle_time_check(chat, "874728")
+        self.assertTrue(any("적중" in r for r in chat.replies))
+
+    def test_timetable_per_slot_daily(self):
+        main.TIMETABLE = [(1, 7, "slot1"), (3, 20, "slot2")]
+        main.db["users"] = {"874728": {"name": "t", "exp": 0, "level": 1, "badges": [], "quizWrong": [], "streakDays": 0, "lastStreakDate": None}}
+        main.kst_now = lambda: datetime(2027, 1, 2, 1, 7, tzinfo=timezone.utc)
+        main.handle_time_check(FakeChat(uid="874728"), "874728")
+        self.assertEqual(main.db["users"]["874728"]["exp"], 100)
+        main.handle_time_check(FakeChat(uid="874728"), "874728")
+        self.assertEqual(main.db["users"]["874728"]["exp"], 100)
+        main.kst_now = lambda: datetime(2027, 1, 2, 3, 20, tzinfo=timezone.utc)
+        chat = FakeChat(uid="874728")
+        main.handle_time_check(chat, "874728")
+        self.assertEqual(main.db["users"]["874728"]["exp"], 200)
         self.assertTrue(any("적중" in r for r in chat.replies))
 
     def test_profile(self):

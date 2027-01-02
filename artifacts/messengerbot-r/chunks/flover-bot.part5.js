@@ -288,8 +288,8 @@
         var song = SONGS[quiz.songIndex];
         if (!song) return false;
         if (!songAnswerMatches(answer, song)) {
-            say(msg, '정답이 아니에요. 다시 시도해 보세요.');
-            return true;
+            // 다른 퀴즈(노래퀴즈/오답퀴즈)가 이 답을 처리할 수 있게 넘깁니다.
+            return 'wrong';
         }
         var userId = db.links[identityOf(msg)];
         var user = userId && db.users[userId];

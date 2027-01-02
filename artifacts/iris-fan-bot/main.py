@@ -479,7 +479,7 @@ def handle_time_check(chat, uid):
             break
     if matched:
         # 칸당 하루 1회 +100 EXP
-        key = "timetable:%s:%s" % (kst_day(), uid)
+        key = "timetable:%s:%s:%s" % (kst_day(), uid, matched)
         reminded = db.setdefault("timetableReminded", {})
         if key not in reminded:
             reminded[key] = True
