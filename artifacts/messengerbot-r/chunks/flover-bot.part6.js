@@ -1,3 +1,17 @@
+    function levenshtein(a, b) {
+        a = String(a || ''); b = String(b || '');
+        if (a === b) return 0;
+        if (!a.length) return b.length;
+        if (!b.length) return a.length;
+        var prev = [];
+        for (var j = 0; j <= b.length; j++) prev[j] = j;
+        for (var i = 1; i <= a.length; i++) {
+            var cur = [i];
+            for (var j2 = 1; j2 <= b.length; j2++) {
+                var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+                cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
+            }
+            prev = cur;
         }
         return prev[b.length];
     }
@@ -36,6 +50,18 @@
         var command = '';
 
         try {
+
+            // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
+            var earlyLinkedId = db.links[identityOf(msg)];
+            if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                // 입퇴장 횟수는 계속 집계합니다 (메시지만 무시).
+                var jlBanned = parseJoinLeave(text);
+                if (jlBanned) {
+                    handleJoinLeave(db, msg, jlBanned.names, jlBanned.kind, true);
+                }
+                saveDb(db);
+                return;
+            }
 
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
@@ -78,7 +104,21 @@
             db.messageCount = (db.messageCount || 0) + 1;
             if (db.messageCount >= 100) {
                 db.messageCount = 0;
-                say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                // 자동 백업 스냅샷 생성
+                var autoSnap = {
+                    users: db.users,
+                    links: db.links,
+                    songQuizScores: db.songQuizScores,
+                    memberQuizScores: db.memberQuizScores,
+                    chosungQuizScores: db.chosungQuizScores,
+                    joinLog: db.joinLog,
+                    roomExp: db.roomExp,
+                    settings: db.settings,
+                    dailyQuizScores: db.dailyQuizScores,
+                    at: nowMs()
+                };
+                db.backup = { at: nowMs(), json: JSON.stringify(autoSnap) };
+                say(msg, '💾 메시지가 100개 쌓였어요. 자동 백업을 저장했어요. !복원 으로 되돌릴 수 있어요.');
             }
 
             var slot = findSlot(text);
@@ -93,15 +133,26 @@
                 text.indexOf('！') !== 0
             ) {
                 var room = quizRoomKey(msg);
+                var dailyWrong = false;
                 var dailyQuiz = db.dailyQuizRooms && db.dailyQuizRooms[room];
                 if (dailyQuiz && dailyQuiz.date === kstDay(nowMs())) {
-                    if (handleDailyQuizAnswer(db, msg, text)) return;
+                    var dailyResult = handleDailyQuizAnswer(db, msg, text);
+                    if (dailyResult === true) return;
+                    if (dailyResult === 'wrong') dailyWrong = true;
+                }
+                var wrongQuiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+                if (wrongQuiz) {
+                    if (handleWrongQuizAnswer(db, msg, text)) return;
                 }
                 var activeQuiz = db.songQuizRooms && db.songQuizRooms[room];
                 if (!activeQuiz && handleEasterEgg(msg, text)) {
                     return;
                 }
-                handleSongQuizAnswer(db, msg, text);
+                if (handleSongQuizAnswer(db, msg, text)) return;
+                if (dailyWrong) {
+                    say(msg, '정답이 아니에요. 다시 시도해 보세요.');
+                    return;
+                }
                 return;
             }
 
@@ -211,6 +262,11 @@
                     handleQuizWrongNotes(db, msg);
                     break;
 
+                case '오답퀴즈':
+                    handleWrongQuiz(db, msg);
+                    break;
+
+
                 case '레벨':
                     handleLevel(db, msg, args);
                     break;
@@ -218,6 +274,19 @@
                 case '관리자':
                 case '관리자확인':
                     handleAdminCheck(db, msg);
+                    break;
+
+                case '강퇴':
+                    handleBan(db, msg, args);
+                    break;
+
+                case '밴해제':
+                    handleUnban(db, msg, args);
+                    break;
+
+                case '밴목록':
+                case '밴리스트':
+                    handleBanList(db, msg);
                     break;
 
                 case '시공표':

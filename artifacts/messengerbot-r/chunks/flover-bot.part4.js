@@ -1,56 +1,3 @@
-            '📈 Lv.' + levelForExp(user.totalExp) +
-            ' · ' + user.totalExp + ' EXP'
-        );
-    }
-
-    function handleTimetable(msg) {
-        var lines = [
-            '[ 시공표 ]',
-            '한국 시간 기준 · 칸마다 하루 한 번',
-            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
-        ];
-
-        for (var i = 0; i < TIMETABLE.length; i++) {
-            lines.push(
-                '· ' + TIMETABLE[i].code +
-                ' — ' + timeText(TIMETABLE[i])
-            );
-        }
-
-        say(msg, lines.join('\n'));
-    }
-
-    function handleTimeCheck(msg) {
-        var now = nowMs();
-        say(msg,
-            '[ 시간 확인 ]\n' +
-            '현재 KST: ' + formatKst(now) + '\n' +
-            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
-        );
-    }
-
-    // =========================================================
-    // LEVEL
-    // =========================================================
-
-    // =========================================================
-    // JOIN / LEAVE (입장 / 퇴장)
-    // =========================================================
-
-    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
-    var JOIN_LEAVE_VERBS = [
-        { v: '채팅방을 나갔습니다', kind: 'leave' },
-        { v: '방을 나갔습니다', kind: 'leave' },
-        { v: '초대되었습니다', kind: 'join' },
-        { v: '강퇴되었습니다', kind: 'leave' },
-        { v: '추방되었습니다', kind: 'leave' },
-        { v: '참여했습니다', kind: 'join' },
-        { v: '입장했습니다', kind: 'join' },
-        { v: '퇴장했습니다', kind: 'leave' },
-        { v: '들어왔습니다', kind: 'join' },
-        { v: '나갔습니다', kind: 'leave' }
-    ].sort(function (a, b) { return b.v.length - a.v.length; });
-
     function parseJoinLeave(text) {
         var t = String(text || '').trim();
         if (!t) return null;
@@ -116,7 +63,7 @@
     }
 
 
-    function handleJoinLeave(db, msg, names, kind) {
+    function handleJoinLeave(db, msg, names, kind, silent) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
         if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
@@ -136,20 +83,24 @@
                     ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
                     : '';
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 들어왔습니다 ' +
+                        '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
+                        welcome
+                    );
+                }
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 나갔습니다 ' +
+                        '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                    );
+                }
             }
         }
     }
@@ -202,10 +153,10 @@
         var lines = [title];
 
         for (var i = 0; i < names.length && i < 20; i++) {
-            var r = agg[names[i]];
+            var row = agg[names[i]];
             lines.push(
                 (i + 1) + '위. ' + names[i] +
-                ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
+                ' — 입장 ' + (row.joins || 0) + '회 · 퇴장 ' + (row.leaves || 0) + '회'
             );
         }
 
@@ -250,6 +201,52 @@
             }
         }
         say(msg, lines.join('\n'));
+    }
+
+    function handleBan(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !강퇴 <회원번호>');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        db.banned[target] = true;
+        say(msg, '🚫 ' + target + ' 님을 차단했어요. (봇이 메시지를 무시합니다)');
+    }
+
+    function handleUnban(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !밴해제 <회원번호>');
+            return;
+        }
+        if (db.banned) delete db.banned[target];
+        say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
+    }
+
+    function handleBanList(db, msg) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        var ids = [];
+        for (var bid in db.banned) {
+            if (db.banned.hasOwnProperty(bid)) ids.push(bid);
+        }
+        if (ids.length === 0) {
+            say(msg, '차단된 사용자가 없어요.');
+            return;
+        }
+        say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
     }
 
     function handleBackup(db, msg) {
@@ -379,3 +376,46 @@
                 joinCount += (rlog[n].joins || 0);
                 leaveCount += (rlog[n].leaves || 0);
             }
+        }
+        var favCounts = {};
+        for (var id2 in db.users) {
+            if (!db.users.hasOwnProperty(id2)) continue;
+            var u2 = db.users[id2];
+            if (u2 && u2.fav) favCounts[u2.fav] = (favCounts[u2.fav] || 0) + 1;
+        }
+        var topFav = '';
+        var topFavCount = 0;
+        for (var f in favCounts) {
+            if (favCounts[f] > topFavCount) { topFav = f; topFavCount = favCounts[f]; }
+        }
+        var lines = ['[ 방/전체 통계 ]'];
+        lines.push('회원 수: ' + userCount);
+        lines.push('총 EXP: ' + totalExp);
+        lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
+        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
+
+        // 방별 활동 비교
+        var roomRows = [];
+        for (var rr in log) {
+            if (!log.hasOwnProperty(rr)) continue;
+            var rlog2 = log[rr];
+            var rj = 0, rl = 0;
+            for (var rn in rlog2) {
+                if (!rlog2.hasOwnProperty(rn)) continue;
+                rj += (rlog2[rn].joins || 0);
+                rl += (rlog2[rn].leaves || 0);
+            }
+            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
+        }
+        roomRows.sort(function (a, b) { return b.total - a.total; });
+        if (roomRows.length > 1) {
+            lines.push('');
+            lines.push('[ 방별 활동 (상위 5) ]');
+            for (var ri = 0; ri < roomRows.length && ri < 5; ri++) {
+                lines.push((ri + 1) + '. ' + roomRows[ri].room +
+                    ' — 입장 ' + roomRows[ri].joins + ' · 퇴장 ' + roomRows[ri].leaves);
+            }
+        }
+        say(msg, lines.join('\n'));
+    }
+

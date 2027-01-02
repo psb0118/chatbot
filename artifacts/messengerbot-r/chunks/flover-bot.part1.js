@@ -1,22 +1,3 @@
-        }
-        return arr.join('');
-    }
-
-    function chosungOf(text) {
-        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
-        var out = '';
-        for (var i = 0; i < (text || '').length; i++) {
-            var c = text.charCodeAt(i);
-            if (c >= 0xAC00 && c <= 0xD7A3) {
-                var idx = Math.floor((c - 0xAC00) / 588);
-                out += initials[idx] || '';
-            } else {
-                out += text.charAt(i);
-            }
-        }
-        return out;
-    }
-
     function difficultyLabel(difficulty) {
         if (difficulty === 'easy') return '쉬움 (+5 EXP)';
         if (difficulty === 'hard') return '어려움 (+20 EXP)';
@@ -169,6 +150,13 @@
 
     function handleSongQuizGiveUp(db, msg) {
         var room = quizRoomKey(msg);
+        var wq = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (wq) {
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '퀴즈 종료! 정답은 ' + wq.correct + ' 입니다.\n계속 복습: !오답퀴즈');
+            return;
+        }
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
@@ -190,7 +178,8 @@
         if (!quiz) return false;
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
@@ -214,7 +203,7 @@
             if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
             if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
-            addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
+            addExp(user, quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
             saveDb(db);
             var ans = getQuizAnswerFromQuiz(quiz);
@@ -378,4 +367,52 @@
 
         var exact = null;
         var partial = [];
+
+        for (var i = 0; i < MEMBERS.length; i++) {
+            var flat = MEMBERS[i]
+                .replace(/\s/g, '')
+                .toLowerCase();
+
+            if (flat === raw) {
+                exact = MEMBERS[i];
+            } else if (flat.indexOf(raw) >= 0) {
+                partial.push(MEMBERS[i]);
+            }
+        }
+
+        if (exact) return exact;
+        if (partial.length === 1) return partial[0];
+
+        return null;
+    }
+
+    function parseDateInput(text) {
+        var raw = String(text || '').replace(/\s/g, '');
+
+        var m = raw.match(
+            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
+        );
+
+        if (!m) return null;
+
+        var year = Number(m[1]);
+        var month = Number(m[2]);
+        var day = Number(m[3]);
+
+        if (month < 1 || month > 12 || day < 1 || day > 31) {
+            return null;
+        }
+
+        var probe = new Date(Date.UTC(year, month - 1, day));
+
+        if (
+            probe.getUTCFullYear() !== year ||
+            probe.getUTCMonth() + 1 !== month ||
+            probe.getUTCDate() !== day
+        ) {
+            return null;
+        }
+
+        return year + '-' + pad2(month) + '-' + pad2(day);
+    }
 

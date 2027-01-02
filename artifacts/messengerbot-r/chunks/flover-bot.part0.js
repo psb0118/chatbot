@@ -191,6 +191,9 @@
         '· !입퇴장미집계 — 집계되지 않은 후보 목록',
         '· !입퇴장미집계초기화 — 후보 목록 비우기',
         '· !관리자 / !관리자확인 — 관리자 여부 확인',
+        '· !강퇴 <번호> — 사용자 차단 (관리자)',
+        '· !밴해제 <번호> — 차단 해제 (관리자)',
+        '· !밴목록 — 차단 목록 (관리자)',
         '· !시간확인 — 현재 KST 시간 확인',
         '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
         '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
@@ -379,3 +382,22 @@
             var tmp = arr[i];
             arr[i] = arr[j];
             arr[j] = tmp;
+        }
+        return arr.join('');
+    }
+
+    function chosungOf(text) {
+        var initials = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+        var out = '';
+        for (var i = 0; i < (text || '').length; i++) {
+            var c = text.charCodeAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                var idx = Math.floor((c - 0xAC00) / 588);
+                out += initials[idx] || '';
+            } else {
+                out += text.charAt(i);
+            }
+        }
+        return out;
+    }
+

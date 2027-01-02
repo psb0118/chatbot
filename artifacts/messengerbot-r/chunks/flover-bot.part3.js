@@ -1,38 +1,3 @@
-            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
-            var room = quizRoomKey(msg);
-            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
-                db.roomExp[room] = {};
-            if (db.roomExp[room].date !== day) {
-                db.roomExp[room] = { date: day, amount: 0 };
-            }
-            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
-                return;
-            }
-            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
-        }
-
-        var today = day;
-        if (user.lastStreakDate !== today) {
-            var yesterday = kstDay(now - 86400000);
-            if (user.lastStreakDate === yesterday) {
-                user.streakDays = (user.streakDays || 0) + 1;
-            } else {
-                user.streakDays = 1;
-            }
-            user.lastStreakDate = today;
-        }
-
-        user.lastMessageAt = now;
-        addExp(user, CONFIG.EXP_PER_MESSAGE);
-        if (cap > 0) {
-            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
-        }
-    }
-
-    // =========================================================
-    // SIGN UP
-    // =========================================================
-
     function handleSignUp(db, msg) {
         var identity = identityOf(msg);
         var linked = db.links[identity];
@@ -68,7 +33,10 @@
             timeSlots: {},
             streakDays: 0,
             lastStreakDate: '',
-            quizWrong: []
+            quizWrong: [],
+            badges: [],
+            msgWindowStart: 0,
+            msgWindowCount: 0
         };
 
         db.links[identity] = id;
@@ -143,6 +111,7 @@
             '\n📈 EXP : ' + user.totalExp +
             '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
             '\n🔥 연속 출석 ' + (user.streakDays || 0) + '일' +
+            '\n🏅 뱃지 : ' + ((user.badges && user.badges.length) ? user.badges.join(', ') : '없음') +
             '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
         );
     }
@@ -379,3 +348,56 @@
             '⏳ 시공표 적중!\n' +
             slot.code +
             ' +' + CONFIG.TIMETABLE_EXP + ' EXP\n' +
+            '📈 Lv.' + levelForExp(user.totalExp) +
+            ' · ' + user.totalExp + ' EXP'
+        );
+    }
+
+    function handleTimetable(msg) {
+        var lines = [
+            '[ 시공표 ]',
+            '한국 시간 기준 · 칸마다 하루 한 번',
+            '적립 EXP: ' + CONFIG.TIMETABLE_EXP
+        ];
+
+        for (var i = 0; i < TIMETABLE.length; i++) {
+            lines.push(
+                '· ' + TIMETABLE[i].code +
+                ' — ' + timeText(TIMETABLE[i])
+            );
+        }
+
+        say(msg, lines.join('\n'));
+    }
+
+    function handleTimeCheck(msg) {
+        var now = nowMs();
+        say(msg,
+            '[ 시간 확인 ]\n' +
+            '현재 KST: ' + formatKst(now) + '\n' +
+            '폰 시간대가 한국(UTC+9)이 아니면 시공표가 어긋날 수 있어요.'
+        );
+    }
+
+    // =========================================================
+    // LEVEL
+    // =========================================================
+
+    // =========================================================
+    // JOIN / LEAVE (입장 / 퇴장)
+    // =========================================================
+
+    // 카카오톡 시스템 알림의 정확한 문구 (긴 것부터 정렬).
+    var JOIN_LEAVE_VERBS = [
+        { v: '채팅방을 나갔습니다', kind: 'leave' },
+        { v: '방을 나갔습니다', kind: 'leave' },
+        { v: '초대되었습니다', kind: 'join' },
+        { v: '강퇴되었습니다', kind: 'leave' },
+        { v: '추방되었습니다', kind: 'leave' },
+        { v: '참여했습니다', kind: 'join' },
+        { v: '입장했습니다', kind: 'join' },
+        { v: '퇴장했습니다', kind: 'leave' },
+        { v: '들어왔습니다', kind: 'join' },
+        { v: '나갔습니다', kind: 'leave' }
+    ].sort(function (a, b) { return b.v.length - a.v.length; });
+

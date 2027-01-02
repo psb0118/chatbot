@@ -191,6 +191,9 @@
         '· !입퇴장미집계 — 집계되지 않은 후보 목록',
         '· !입퇴장미집계초기화 — 후보 목록 비우기',
         '· !관리자 / !관리자확인 — 관리자 여부 확인',
+        '· !강퇴 <번호> — 사용자 차단 (관리자)',
+        '· !밴해제 <번호> — 차단 해제 (관리자)',
+        '· !밴목록 — 차단 목록 (관리자)',
         '· !시간확인 — 현재 KST 시간 확인',
         '· !백업 / !복원 / !백업정보 — 데이터 백업·복원',
         '· !상한 일일/방 <숫자> — EXP 상한 설정 (0=해제)',
@@ -550,6 +553,13 @@
 
     function handleSongQuizGiveUp(db, msg) {
         var room = quizRoomKey(msg);
+        var wq = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (wq) {
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '퀴즈 종료! 정답은 ' + wq.correct + ' 입니다.\n계속 복습: !오답퀴즈');
+            return;
+        }
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) {
             say(msg, '현재 진행 중인 퀴즈가 없어요.');
@@ -571,7 +581,8 @@
         if (!quiz) return false;
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
@@ -595,7 +606,7 @@
             if (!db[scoreKey] || typeof db[scoreKey] !== 'object') db[scoreKey] = {};
             if (!db[scoreKey][userId]) db[scoreKey][userId] = { correct: 0 };
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
-            addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
+            addExp(user, quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
             saveDb(db);
             var ans = getQuizAnswerFromQuiz(quiz);
@@ -847,6 +858,7 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
+            wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
@@ -855,7 +867,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: '',
-            adminAlerts: []
+            adminAlerts: [],
+            banned: {}
         };
     }
 
@@ -946,6 +959,9 @@
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
 
+        db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
+            ? raw.wrongQuizRooms : {};
+
         if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
             db.timetableReminded = {
                 date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
@@ -984,6 +1000,8 @@
             ? raw.lastMonthAnnounced : '';
 
         db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
+
+        db.banned = raw.banned && typeof raw.banned === 'object' ? raw.banned : {};
 
         return db;
     }
@@ -1025,6 +1043,9 @@
         if (typeof u.streakDays !== 'number') u.streakDays = 0;
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
+        if (!Array.isArray(u.badges)) u.badges = [];
+        if (typeof u.msgWindowStart !== 'number') u.msgWindowStart = 0;
+        if (typeof u.msgWindowCount !== 'number') u.msgWindowCount = 0;
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -1092,13 +1113,21 @@
             if (!db.users.hasOwnProperty(id)) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, exp: u.totalExp || 0 });
+            rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
         if (rows.length < 3) return;
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+            var winner = db.users[rows[i].id];
+            if (winner) {
+                if (!Array.isArray(winner.badges)) winner.badges = [];
+                var badgeName = '월간 TOP' + (i + 1);
+                if (winner.badges.indexOf(badgeName) === -1) {
+                    winner.badges.push(badgeName);
+                }
+            }
         }
         say(msg, lines.join('\n'));
     }
@@ -1123,6 +1152,17 @@
         ) {
             return;
         }
+
+        // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
+        if (now - (user.msgWindowStart || 0) > 10000) {
+            user.msgWindowStart = now;
+            user.msgWindowCount = 0;
+        }
+        if ((user.msgWindowCount || 0) >= 8) {
+            user.lastMessageAt = now;
+            return;
+        }
+        user.msgWindowCount = (user.msgWindowCount || 0) + 1;
 
         var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
             ? db.settings.expDailyCap : 0;
@@ -1211,7 +1251,10 @@
             timeSlots: {},
             streakDays: 0,
             lastStreakDate: '',
-            quizWrong: []
+            quizWrong: [],
+            badges: [],
+            msgWindowStart: 0,
+            msgWindowCount: 0
         };
 
         db.links[identity] = id;
@@ -1286,6 +1329,7 @@
             '\n📈 EXP : ' + user.totalExp +
             '\n⬆️ 다음 레벨까지 ' + Math.max(0, expForLevel(levelForExp(user.totalExp) + 1) - (user.totalExp || 0)) + ' EXP' +
             '\n🔥 연속 출석 ' + (user.streakDays || 0) + '일' +
+            '\n🏅 뱃지 : ' + ((user.badges && user.badges.length) ? user.badges.join(', ') : '없음') +
             '\n💬 채팅 +2 EXP (1초 쿨다운) · 시공표 +100 EXP'
         );
     }
@@ -1640,7 +1684,7 @@
     }
 
 
-    function handleJoinLeave(db, msg, names, kind) {
+    function handleJoinLeave(db, msg, names, kind, silent) {
         if (!db.joinLog || typeof db.joinLog !== 'object') db.joinLog = {};
         var room = quizRoomKey(msg);
         if (!db.joinLog[room] || typeof db.joinLog[room] !== 'object')
@@ -1660,20 +1704,24 @@
                     ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
                     : '';
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 들어왔습니다 ' +
-                    '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
-                    welcome
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 들어왔습니다 ' +
+                        '(입장 ' + rec.joins + '회 · 퇴장 ' + (rec.leaves || 0) + '회)' +
+                        welcome
+                    );
+                }
             } else {
                 rec.leaves = (rec.leaves || 0) + 1;
 
-                say(
-                    msg,
-                    '👋 ' + name + '님이 나갔습니다 ' +
-                    '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
-                );
+                if (!silent) {
+                    say(
+                        msg,
+                        '👋 ' + name + '님이 나갔습니다 ' +
+                        '(입장 ' + (rec.joins || 0) + '회 · 퇴장 ' + rec.leaves + '회)'
+                    );
+                }
             }
         }
     }
@@ -1726,10 +1774,10 @@
         var lines = [title];
 
         for (var i = 0; i < names.length && i < 20; i++) {
-            var r = agg[names[i]];
+            var row = agg[names[i]];
             lines.push(
                 (i + 1) + '위. ' + names[i] +
-                ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
+                ' — 입장 ' + (row.joins || 0) + '회 · 퇴장 ' + (row.leaves || 0) + '회'
             );
         }
 
@@ -1774,6 +1822,52 @@
             }
         }
         say(msg, lines.join('\n'));
+    }
+
+    function handleBan(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !강퇴 <회원번호>');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        db.banned[target] = true;
+        say(msg, '🚫 ' + target + ' 님을 차단했어요. (봇이 메시지를 무시합니다)');
+    }
+
+    function handleUnban(db, msg, args) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        var target = (args && args[0]) ? String(args[0]).replace(/\s/g, '') : '';
+        if (!target) {
+            say(msg, '사용법: !밴해제 <회원번호>');
+            return;
+        }
+        if (db.banned) delete db.banned[target];
+        say(msg, '✅ ' + target + ' 님의 차단을 해제했어요.');
+    }
+
+    function handleBanList(db, msg) {
+        if (!isTimeBypassAdmin(db, msg)) {
+            say(msg, '관리자만 사용할 수 있어요.');
+            return;
+        }
+        if (!db.banned) db.banned = {};
+        var ids = [];
+        for (var bid in db.banned) {
+            if (db.banned.hasOwnProperty(bid)) ids.push(bid);
+        }
+        if (ids.length === 0) {
+            say(msg, '차단된 사용자가 없어요.');
+            return;
+        }
+        say(msg, '🚫 차단 목록 (' + ids.length + '명)\n· ' + ids.join('\n· '));
     }
 
     function handleBackup(db, msg) {
@@ -1960,6 +2054,61 @@
             lines.push((i + 1) + '. 정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
         }
         say(msg, lines.join('\n'));
+    }
+
+    function handleWrongQuiz(db, msg) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        var list = user.quizWrong || [];
+        if (list.length === 0) {
+            say(msg, '오답 노트가 비어 있어요. 틀린 문제가 쌓이면 !오답퀴즈 로 복습할 수 있어요.');
+            return;
+        }
+        var idx = Math.floor(Math.random() * list.length);
+        var entry = list[idx];
+        var room = quizRoomKey(msg);
+        if (!db.wrongQuizRooms || typeof db.wrongQuizRooms !== 'object') db.wrongQuizRooms = {};
+        db.wrongQuizRooms[room] = {
+            correct: String(entry.correct || ''),
+            question: String(entry.q || ''),
+            yours: String(entry.yours || '')
+        };
+        saveDb(db);
+        say(msg,
+            '[ 오답 퀴즈 ]\n' +
+            '문제: ' + (entry.q || '(문제 없음)') + '\n' +
+            '이 문제의 정답은 무엇일까요?\n' +
+            '!포기 로 정답 확인'
+        );
+    }
+
+    function handleWrongQuizAnswer(db, msg, answer) {
+        var room = quizRoomKey(msg);
+        var quiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (!quiz) return false;
+        var user = currentUser(db, msg);
+        if (!user) {
+            say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
+            return true;
+        }
+        if (normalizeSongAnswer(answer) === normalizeSongAnswer(quiz.correct)) {
+            // remove one matching entry from quizWrong
+            var list = user.quizWrong || [];
+            for (var i = list.length - 1; i >= 0; i--) {
+                if (String(list[i].correct || '') === quiz.correct &&
+                    String(list[i].q || '') === quiz.question) {
+                    list.splice(i, 1);
+                    break;
+                }
+            }
+            user.quizWrong = list;
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '정답입니다! 오답 노트에서 제거했어요.\n계속 복습: !오답퀴즈');
+            return true;
+        }
+        say(msg, '아쉽지만 정답이 아니에요. 다시 시도해 보세요!');
+        return true;
     }
 
     function handleTodayHistory(msg) {
@@ -2158,13 +2307,16 @@
         if (quiz.date !== today) { delete db.dailyQuizRooms[room]; return false; }
         var song = SONGS[quiz.songIndex];
         if (!song) return false;
-        if (!songAnswerMatches(answer, song)) return false;
+        if (!songAnswerMatches(answer, song)) {
+            // 다른 퀴즈(노래퀴즈/오답퀴즈)가 이 답을 처리할 수 있게 넘깁니다.
+            return 'wrong';
+        }
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
-        var user = db.users[userId];
         if (user.dailyQuizDate === today) {
             say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
             delete db.dailyQuizRooms[room];
@@ -2232,6 +2384,7 @@
             '!멤버퀴즈 — 멤버 이름 맞히기',
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
+            '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -2323,6 +2476,18 @@
 
         try {
 
+            // 밴된 사용자는 모든 처리(입퇴장 포함)를 무시합니다.
+            var earlyLinkedId = db.links[identityOf(msg)];
+            if (earlyLinkedId && db.banned && db.banned[earlyLinkedId]) {
+                // 입퇴장 횟수는 계속 집계합니다 (메시지만 무시).
+                var jlBanned = parseJoinLeave(text);
+                if (jlBanned) {
+                    handleJoinLeave(db, msg, jlBanned.names, jlBanned.kind, true);
+                }
+                saveDb(db);
+                return;
+            }
+
             // 생일·시공표 예고 (가입 여부와 무관)
             announceBirthdays(db, msg);
             checkTimetableReminder(db, msg);
@@ -2364,7 +2529,21 @@
             db.messageCount = (db.messageCount || 0) + 1;
             if (db.messageCount >= 100) {
                 db.messageCount = 0;
-                say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                // 자동 백업 스냅샷 생성
+                var autoSnap = {
+                    users: db.users,
+                    links: db.links,
+                    songQuizScores: db.songQuizScores,
+                    memberQuizScores: db.memberQuizScores,
+                    chosungQuizScores: db.chosungQuizScores,
+                    joinLog: db.joinLog,
+                    roomExp: db.roomExp,
+                    settings: db.settings,
+                    dailyQuizScores: db.dailyQuizScores,
+                    at: nowMs()
+                };
+                db.backup = { at: nowMs(), json: JSON.stringify(autoSnap) };
+                say(msg, '💾 메시지가 100개 쌓였어요. 자동 백업을 저장했어요. !복원 으로 되돌릴 수 있어요.');
             }
 
             var slot = findSlot(text);
@@ -2379,15 +2558,26 @@
                 text.indexOf('！') !== 0
             ) {
                 var room = quizRoomKey(msg);
+                var dailyWrong = false;
                 var dailyQuiz = db.dailyQuizRooms && db.dailyQuizRooms[room];
                 if (dailyQuiz && dailyQuiz.date === kstDay(nowMs())) {
-                    if (handleDailyQuizAnswer(db, msg, text)) return;
+                    var dailyResult = handleDailyQuizAnswer(db, msg, text);
+                    if (dailyResult === true) return;
+                    if (dailyResult === 'wrong') dailyWrong = true;
+                }
+                var wrongQuiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+                if (wrongQuiz) {
+                    if (handleWrongQuizAnswer(db, msg, text)) return;
                 }
                 var activeQuiz = db.songQuizRooms && db.songQuizRooms[room];
                 if (!activeQuiz && handleEasterEgg(msg, text)) {
                     return;
                 }
-                handleSongQuizAnswer(db, msg, text);
+                if (handleSongQuizAnswer(db, msg, text)) return;
+                if (dailyWrong) {
+                    say(msg, '정답이 아니에요. 다시 시도해 보세요.');
+                    return;
+                }
                 return;
             }
 
@@ -2497,6 +2687,11 @@
                     handleQuizWrongNotes(db, msg);
                     break;
 
+                case '오답퀴즈':
+                    handleWrongQuiz(db, msg);
+                    break;
+
+
                 case '레벨':
                     handleLevel(db, msg, args);
                     break;
@@ -2504,6 +2699,19 @@
                 case '관리자':
                 case '관리자확인':
                     handleAdminCheck(db, msg);
+                    break;
+
+                case '강퇴':
+                    handleBan(db, msg, args);
+                    break;
+
+                case '밴해제':
+                    handleUnban(db, msg, args);
+                    break;
+
+                case '밴목록':
+                case '밴리스트':
+                    handleBanList(db, msg);
                     break;
 
                 case '시공표':

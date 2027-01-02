@@ -1,51 +1,3 @@
-        for (var i = 0; i < MEMBERS.length; i++) {
-            var flat = MEMBERS[i]
-                .replace(/\s/g, '')
-                .toLowerCase();
-
-            if (flat === raw) {
-                exact = MEMBERS[i];
-            } else if (flat.indexOf(raw) >= 0) {
-                partial.push(MEMBERS[i]);
-            }
-        }
-
-        if (exact) return exact;
-        if (partial.length === 1) return partial[0];
-
-        return null;
-    }
-
-    function parseDateInput(text) {
-        var raw = String(text || '').replace(/\s/g, '');
-
-        var m = raw.match(
-            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
-        );
-
-        if (!m) return null;
-
-        var year = Number(m[1]);
-        var month = Number(m[2]);
-        var day = Number(m[3]);
-
-        if (month < 1 || month > 12 || day < 1 || day > 31) {
-            return null;
-        }
-
-        var probe = new Date(Date.UTC(year, month - 1, day));
-
-        if (
-            probe.getUTCFullYear() !== year ||
-            probe.getUTCMonth() + 1 !== month ||
-            probe.getUTCDate() !== day
-        ) {
-            return null;
-        }
-
-        return year + '-' + pad2(month) + '-' + pad2(day);
-    }
-
     function pick(list) {
         return list[Math.floor(Math.random() * list.length)];
     }
@@ -85,6 +37,7 @@
             unmatchedJoinLeave: [],
             roomExp: {},
             birthdayAnnouncedDate: '',
+            wrongQuizRooms: {},
             timetableReminded: { date: '', slot: -1 },
             backup: null,
             settings: { expDailyCap: 0, expRoomCap: 0 },
@@ -93,7 +46,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: '',
-            adminAlerts: []
+            adminAlerts: [],
+            banned: {}
         };
     }
 
@@ -184,6 +138,9 @@
         db.birthdayAnnouncedDate = typeof raw.birthdayAnnouncedDate === 'string'
             ? raw.birthdayAnnouncedDate : '';
 
+        db.wrongQuizRooms = raw.wrongQuizRooms && typeof raw.wrongQuizRooms === 'object'
+            ? raw.wrongQuizRooms : {};
+
         if (raw.timetableReminded && typeof raw.timetableReminded === 'object') {
             db.timetableReminded = {
                 date: typeof raw.timetableReminded.date === 'string' ? raw.timetableReminded.date : '',
@@ -222,6 +179,8 @@
             ? raw.lastMonthAnnounced : '';
 
         db.adminAlerts = Array.isArray(raw.adminAlerts) ? raw.adminAlerts : [];
+
+        db.banned = raw.banned && typeof raw.banned === 'object' ? raw.banned : {};
 
         return db;
     }
@@ -263,6 +222,9 @@
         if (typeof u.streakDays !== 'number') u.streakDays = 0;
         if (typeof u.lastStreakDate !== 'string') u.lastStreakDate = '';
         if (!Array.isArray(u.quizWrong)) u.quizWrong = [];
+        if (!Array.isArray(u.badges)) u.badges = [];
+        if (typeof u.msgWindowStart !== 'number') u.msgWindowStart = 0;
+        if (typeof u.msgWindowCount !== 'number') u.msgWindowCount = 0;
         if (typeof u.expDate !== 'string') u.expDate = '';
         if (typeof u.expToday !== 'number') u.expToday = 0;
 
@@ -330,13 +292,21 @@
             if (!db.users.hasOwnProperty(id)) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, exp: u.totalExp || 0 });
+            rows.push({ id: id, name: u.name, exp: u.totalExp || 0 });
         }
         rows.sort(function (a, b) { return b.exp - a.exp; });
         if (rows.length < 3) return;
         var lines = ['🏆 이번 달 EXP 상위 3명'];
         for (var i = 0; i < 3; i++) {
             lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+            var winner = db.users[rows[i].id];
+            if (winner) {
+                if (!Array.isArray(winner.badges)) winner.badges = [];
+                var badgeName = '월간 TOP' + (i + 1);
+                if (winner.badges.indexOf(badgeName) === -1) {
+                    winner.badges.push(badgeName);
+                }
+            }
         }
         say(msg, lines.join('\n'));
     }
@@ -362,6 +332,17 @@
             return;
         }
 
+        // 도배 방지: 10초 안에 8개 이상 메시지면 EXP를 주지 않습니다.
+        if (now - (user.msgWindowStart || 0) > 10000) {
+            user.msgWindowStart = now;
+            user.msgWindowCount = 0;
+        }
+        if ((user.msgWindowCount || 0) >= 8) {
+            user.lastMessageAt = now;
+            return;
+        }
+        user.msgWindowCount = (user.msgWindowCount || 0) + 1;
+
         var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
             ? db.settings.expDailyCap : 0;
         var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
@@ -379,3 +360,38 @@
         }
 
         if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        var today = day;
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }
+
+        user.lastMessageAt = now;
+        addExp(user, CONFIG.EXP_PER_MESSAGE);
+        if (cap > 0) {
+            user.expToday = (user.expToday || 0) + CONFIG.EXP_PER_MESSAGE;
+        }
+    }
+
+    // =========================================================
+    // SIGN UP
+    // =========================================================
+

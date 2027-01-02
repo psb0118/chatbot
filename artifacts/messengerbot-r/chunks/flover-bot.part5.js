@@ -1,46 +1,3 @@
-        }
-        var favCounts = {};
-        for (var id2 in db.users) {
-            if (!db.users.hasOwnProperty(id2)) continue;
-            var u2 = db.users[id2];
-            if (u2 && u2.fav) favCounts[u2.fav] = (favCounts[u2.fav] || 0) + 1;
-        }
-        var topFav = '';
-        var topFavCount = 0;
-        for (var f in favCounts) {
-            if (favCounts[f] > topFavCount) { topFav = f; topFavCount = favCounts[f]; }
-        }
-        var lines = ['[ 방/전체 통계 ]'];
-        lines.push('회원 수: ' + userCount);
-        lines.push('총 EXP: ' + totalExp);
-        lines.push('입장: ' + joinCount + '회 · 퇴장: ' + leaveCount + '회');
-        if (topFav) lines.push('최다 최애: ' + topFav + ' (' + topFavCount + '명)');
-
-        // 방별 활동 비교
-        var roomRows = [];
-        for (var rr in log) {
-            if (!log.hasOwnProperty(rr)) continue;
-            var rlog2 = log[rr];
-            var rj = 0, rl = 0;
-            for (var rn in rlog2) {
-                if (!rlog2.hasOwnProperty(rn)) continue;
-                rj += (rlog2[rn].joins || 0);
-                rl += (rlog2[rn].leaves || 0);
-            }
-            roomRows.push({ room: rr, total: rj + rl, joins: rj, leaves: rl });
-        }
-        roomRows.sort(function (a, b) { return b.total - a.total; });
-        if (roomRows.length > 1) {
-            lines.push('');
-            lines.push('[ 방별 활동 (상위 5) ]');
-            for (var ri = 0; ri < roomRows.length && ri < 5; ri++) {
-                lines.push((ri + 1) + '. ' + roomRows[ri].room +
-                    ' — 입장 ' + roomRows[ri].joins + ' · 퇴장 ' + roomRows[ri].leaves);
-            }
-        }
-        say(msg, lines.join('\n'));
-    }
-
     function handleQuizWrongNotes(db, msg) {
         var user = needUser(db, msg);
         if (!user) return;
@@ -55,6 +12,61 @@
             lines.push((i + 1) + '. 정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
         }
         say(msg, lines.join('\n'));
+    }
+
+    function handleWrongQuiz(db, msg) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        var list = user.quizWrong || [];
+        if (list.length === 0) {
+            say(msg, '오답 노트가 비어 있어요. 틀린 문제가 쌓이면 !오답퀴즈 로 복습할 수 있어요.');
+            return;
+        }
+        var idx = Math.floor(Math.random() * list.length);
+        var entry = list[idx];
+        var room = quizRoomKey(msg);
+        if (!db.wrongQuizRooms || typeof db.wrongQuizRooms !== 'object') db.wrongQuizRooms = {};
+        db.wrongQuizRooms[room] = {
+            correct: String(entry.correct || ''),
+            question: String(entry.q || ''),
+            yours: String(entry.yours || '')
+        };
+        saveDb(db);
+        say(msg,
+            '[ 오답 퀴즈 ]\n' +
+            '문제: ' + (entry.q || '(문제 없음)') + '\n' +
+            '이 문제의 정답은 무엇일까요?\n' +
+            '!포기 로 정답 확인'
+        );
+    }
+
+    function handleWrongQuizAnswer(db, msg, answer) {
+        var room = quizRoomKey(msg);
+        var quiz = db.wrongQuizRooms && db.wrongQuizRooms[room];
+        if (!quiz) return false;
+        var user = currentUser(db, msg);
+        if (!user) {
+            say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
+            return true;
+        }
+        if (normalizeSongAnswer(answer) === normalizeSongAnswer(quiz.correct)) {
+            // remove one matching entry from quizWrong
+            var list = user.quizWrong || [];
+            for (var i = list.length - 1; i >= 0; i--) {
+                if (String(list[i].correct || '') === quiz.correct &&
+                    String(list[i].q || '') === quiz.question) {
+                    list.splice(i, 1);
+                    break;
+                }
+            }
+            user.quizWrong = list;
+            delete db.wrongQuizRooms[room];
+            saveDb(db);
+            say(msg, '정답입니다! 오답 노트에서 제거했어요.\n계속 복습: !오답퀴즈');
+            return true;
+        }
+        say(msg, '아쉽지만 정답이 아니에요. 다시 시도해 보세요!');
+        return true;
     }
 
     function handleTodayHistory(msg) {
@@ -253,13 +265,16 @@
         if (quiz.date !== today) { delete db.dailyQuizRooms[room]; return false; }
         var song = SONGS[quiz.songIndex];
         if (!song) return false;
-        if (!songAnswerMatches(answer, song)) return false;
+        if (!songAnswerMatches(answer, song)) {
+            // 다른 퀴즈(노래퀴즈/오답퀴즈)가 이 답을 처리할 수 있게 넘깁니다.
+            return 'wrong';
+        }
         var userId = db.links[identityOf(msg)];
-        if (!userId || !db.users[userId]) {
+        var user = userId && db.users[userId];
+        if (!user) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
         }
-        var user = db.users[userId];
         if (user.dailyQuizDate === today) {
             say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
             delete db.dailyQuizRooms[room];
@@ -327,6 +342,7 @@
             '!멤버퀴즈 — 멤버 이름 맞히기',
             '!초성퀴즈 — 노래 제목 초성 맞히기',
             '!오답노트 — 틀린 퀴즈 복습',
+            '!오답퀴즈 — 틀린 문제로 복습 퀴즈',
             '!힌트 — 진행 중인 퀴즈 힌트',
             '!포기 — 퀴즈 정답 공개 및 종료',
             '!퀴즈순위 — 노래 퀴즈 순위',
@@ -365,17 +381,3 @@
         '백업정보','상한','사용법','도움말','명령어','help','일일퀴즈','일일퀴즈순위'
     ];
 
-    function levenshtein(a, b) {
-        a = String(a || ''); b = String(b || '');
-        if (a === b) return 0;
-        if (!a.length) return b.length;
-        if (!b.length) return a.length;
-        var prev = [];
-        for (var j = 0; j <= b.length; j++) prev[j] = j;
-        for (var i = 1; i <= a.length; i++) {
-            var cur = [i];
-            for (var j2 = 1; j2 <= b.length; j2++) {
-                var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
-                cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
-            }
-            prev = cur;
