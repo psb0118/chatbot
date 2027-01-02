@@ -1,3 +1,13 @@
+
+    function identityOf(msg) {
+        var author = msg.author || {};
+        var hash = author.hash;
+
+        if (hash) {
+            return 'h:' + hash;
+        }
+
+        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
         // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
         var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
         return 'n:' + name;
@@ -444,14 +454,3 @@
         var d = new Date(nowMs() + 9 * 3600000);
         var jan1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
         var days = Math.floor((d.getTime() - jan1.getTime()) / 86400000);
-        var week = Math.floor((days + jan1.getUTCDay()) / 7);
-        return d.getUTCFullYear() + '-W' + week;
-    }
-
-    function currentMonthKey() {
-        var d = new Date(nowMs() + 9 * 3600000);
-        return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
-    }
-
-    function announceMonthlyTop(db, msg) {
-        var key = currentMonthKey();
