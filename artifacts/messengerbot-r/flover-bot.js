@@ -1346,7 +1346,7 @@
         }
 
         var identity = identityOf(msg);
-        var linked = db.links[identity];
+        var linked = linkedUserId(db, msg);
         var changed = !!(linked && linked !== code && db.users[linked]);
 
         db.links[identity] = code;
@@ -1369,7 +1369,7 @@
 
         if (!user) return;
 
-        var id = db.links[identityOf(msg)];
+        var id = linkedUserId(db, msg);
 
         say(
             msg,
@@ -2353,7 +2353,7 @@
                 return;
             }
 
-            var myId = db.links[identityOf(msg)];
+            var myId = linkedUserId(db, msg);
 
             say(msg, levelLines(myId, mine).join('\n'));
             return;
@@ -2421,7 +2421,7 @@
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
             return true;
         }
-        var userId = db.links[identityOf(msg)];
+        var userId = linkedUserId(db, msg);
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
