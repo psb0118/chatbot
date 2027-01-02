@@ -1,5 +1,3 @@
-        if (sub === '일일') {
-            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
             db.settings.expDailyCap = n;
             say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '방') {
@@ -382,3 +380,5 @@
             var s = db.dailyQuizScores[id];
             if (!s || s.week !== wk) continue;
             var u = db.users[id];
+            if (!u) continue;
+            rows.push({ name: u.name, count: s.count || 0 });
