@@ -757,10 +757,48 @@
         return 'n:' + name;
     }
 
+    // hash가 메시지마다 누락되거나 바뀌는 환경을 위해 닉네임 별칭도 보조 키로 보관합니다.
+    // 같은 닉네임이 서로 다른 회원번호에 연결되면 모호한 별칭으로 표시하고 자동 연결하지 않습니다.
+    function rememberIdentityAliases(db, msg, userId) {
+        var author = msg.author || {};
+        var name = String(author.name || '').replace(/^\s+|\s+$/g, '');
+        if (!name || name === '알수없음' || !userId || !db.users[userId]) return;
+
+        var nameKey = 'n:' + name;
+        var existing = db.links[nameKey];
+
+        if (existing === '__AMBIGUOUS__') return;
+        if (existing && db.users[existing] && existing !== userId) {
+            db.links[nameKey] = '__AMBIGUOUS__';
+            return;
+        }
+
+        db.links[nameKey] = userId;
+    }
+
     function linkedUserId(db, msg) {
         var identity = identityOf(msg);
         var direct = db.links[identity];
-        if (direct && db.users[direct]) return direct;
+
+        if (direct && db.users[direct]) {
+            rememberIdentityAliases(db, msg, direct);
+            return direct;
+        }
+
+        // hash가 없거나 변경된 경우, 이전에 안전하게 등록한 닉네임 별칭으로 복구합니다.
+        var authorName = String((msg.author && msg.author.name) || '')
+            .replace(/^\s+|\s+$/g, '');
+        if (authorName && authorName !== '알수없음') {
+            var nameKey = 'n:' + authorName;
+            var alias = db.links[nameKey];
+
+            if (alias === '__AMBIGUOUS__') return false;
+            if (alias && db.users[alias]) {
+                db.links[identity] = alias;
+                rememberIdentityAliases(db, msg, alias);
+                return alias;
+            }
+        }
 
         // 이전 버전의 'n:방이름:닉네임' 연결을 새 전역 키로 안전하게 이전합니다.
         if (identity.indexOf('n:') !== 0) return null;
@@ -787,6 +825,7 @@
             for (var i = 0; i < legacyKeys.length; i++) {
                 delete db.links[legacyKeys[i]];
             }
+            rememberIdentityAliases(db, msg, ids[0]);
             return ids[0];
         }
         return null;
@@ -1315,8 +1354,12 @@
         };
 
         db.links[identity] = id;
+        rememberIdentityAliases(db, msg, id);
 
-        saveDb(db);
+        if (!saveDb(db)) {
+            say(msg, '회원가입 정보 저장에 실패했어요. 잠시 후 다시 !가입을 시도해 주세요.');
+            return;
+        }
 
         say(
             msg,
@@ -1350,7 +1393,12 @@
         var changed = !!(linked && linked !== code && db.users[linked]);
 
         db.links[identity] = code;
-        saveDb(db);
+        rememberIdentityAliases(db, msg, code);
+
+        if (!saveDb(db)) {
+            say(msg, '회원 연동 정보 저장에 실패했어요. 잠시 후 다시 !연동을 시도해 주세요.');
+            return;
+        }
 
         say(
             msg,
