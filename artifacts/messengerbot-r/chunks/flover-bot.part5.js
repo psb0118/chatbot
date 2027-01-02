@@ -1,3 +1,67 @@
+                '일일: ' + (db.settings.expDailyCap || 0) + '\n' +
+                '방: ' + (db.settings.expRoomCap || 0) + '\n' +
+                '0이면 해제입니다.'
+            );
+        } else {
+            say(msg, '사용법: !상한 일일/방 <숫자> 또는 !상한 상태');
+        }
+    }
+
+    function formatKst(ms) {
+        var d = new Date((ms || 0) + 9 * 3600000);
+        return d.getUTCFullYear() + '-' +
+            pad2(d.getUTCMonth() + 1) + '-' +
+            pad2(d.getUTCDate()) + ' ' +
+            pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+    }
+
+    function handleFavRanking(db, msg) {
+        var counts = {};
+        for (var id in db.users) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            var u = db.users[id];
+            if (!u || !u.fav) continue;
+            counts[u.fav] = (counts[u.fav] || 0) + 1;
+        }
+        var names = [];
+        for (var n in counts) {
+            if (counts.hasOwnProperty(n)) names.push(n);
+        }
+        if (names.length === 0) {
+            say(msg, '아직 최애를 등록한 회원이 없어요.');
+            return;
+        }
+        names.sort(function (a, b) {
+            if (counts[b] !== counts[a]) return counts[b] - counts[a];
+            return a < b ? -1 : (a > b ? 1 : 0);
+        });
+        var lines = ['[ 최애 순위 ]'];
+        for (var i = 0; i < names.length && i < 10; i++) {
+            lines.push((i + 1) + '위. ' + names[i] + ' — ' + counts[names[i]] + '명');
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    function handleRoomStats(db, msg) {
+        var room = quizRoomKey(msg);
+        var totalExp = 0;
+        var userCount = 0;
+        for (var id in db.users) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            totalExp += (db.users[id].totalExp || 0);
+            userCount++;
+        }
+        var joinCount = 0;
+        var leaveCount = 0;
+        var log = db.joinLog || {};
+        for (var r in log) {
+            if (!log.hasOwnProperty(r)) continue;
+            var rlog = log[r];
+            for (var n in rlog) {
+                if (!rlog.hasOwnProperty(n)) continue;
+                joinCount += (rlog[n].joins || 0);
+                leaveCount += (rlog[n].leaves || 0);
+            }
         }
         var favCounts = {};
         for (var id2 in db.users) {
@@ -52,7 +116,9 @@
         var lines = ['[ 오답 노트 ]'];
         for (var i = 0; i < list.length && i < 10; i++) {
             var e = list[i];
-            lines.push((i + 1) + '. 정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
+            var q = String(e.q || '').trim();
+            lines.push((i + 1) + '. ' + (q ? '[' + q + '] ' : '') +
+                '정답: ' + (e.correct || '') + ' (내 답: ' + (e.yours || '') + ')');
         }
         say(msg, lines.join('\n'));
     }
@@ -93,7 +159,10 @@
 
     function announceBirthdays(db, msg) {
         var today = kstDay(nowMs());
-        if (db.birthdayAnnouncedDate === today) return;
+        var room = quizRoomKey(msg);
+        if (!db.birthdayAnnounced || typeof db.birthdayAnnounced !== 'object')
+            db.birthdayAnnounced = {};
+        if (db.birthdayAnnounced[room] === today) return;
         var d = new Date(nowMs() + 9 * 3600000);
         var m = d.getUTCMonth() + 1;
         var day = d.getUTCDate();
@@ -104,10 +173,10 @@
             }
         }
         if (names.length === 0) {
-            db.birthdayAnnouncedDate = today;
+            db.birthdayAnnounced[room] = today;
             return;
         }
-        db.birthdayAnnouncedDate = today;
+        db.birthdayAnnounced[room] = today;
         say(msg, '🎂 오늘은 ' + names.join(', ') + '의 생일이에요! 축하해 주세요 🎉');
     }
 
@@ -115,21 +184,30 @@
         var now = nowMs();
         var hm = kstHourMinute(now);
         var today = kstDay(now);
+        var room = quizRoomKey(msg);
         if (!db.timetableReminded || typeof db.timetableReminded !== 'object')
-            db.timetableReminded = { date: '', slot: -1 };
-        if (db.timetableReminded.date !== today) {
-            db.timetableReminded.date = today;
-            db.timetableReminded.slot = -1;
+            db.timetableReminded = {};
+        var roomRem = db.timetableReminded[room];
+        if (!roomRem || typeof roomRem !== 'object' || roomRem.date !== today) {
+            roomRem = { date: today, keys: {} };
+            db.timetableReminded[room] = roomRem;
         }
+        if (!roomRem.keys || typeof roomRem.keys !== 'object') roomRem.keys = {};
+        var periods = ['AM', 'PM'];
         for (var i = 0; i < TIMETABLE.length; i++) {
             var slot = TIMETABLE[i];
-            var slotMin = slot.hour * 60 + slot.minute;
-            var nowMin = hm.hour * 60 + hm.minute;
-            var diff = slotMin - nowMin;
-            if (diff > 0 && diff <= 5 && db.timetableReminded.slot !== i) {
-                db.timetableReminded.slot = i;
-                say(msg, '⏰ ' + slot.code + ' 시공표가 ' + diff + '분 후입니다! (' + timeText(slot) + ')');
-                return;
+            for (var p = 0; p < periods.length; p++) {
+                var period = periods[p];
+                var slotMin = slotOccurrenceHour(slot, period) * 60 + slot.minute;
+                var nowMin = hm.hour * 60 + hm.minute;
+                var diff = slotMin - nowMin;
+                var key = i + ':' + period;
+                if (diff > 0 && diff <= 5 && roomRem.keys[key] !== today) {
+                    roomRem.keys[key] = today;
+                    say(msg, '⏰ ' + slot.code + ' 시공표가 ' + diff + '분 후입니다! (' +
+                        slotTimeText(slot, period) + ')');
+                    return;
+                }
             }
         }
     }
@@ -232,6 +310,10 @@
         var idx = dailyQuizSongIndex();
         if (idx < 0) { say(msg, '퀴즈에 사용할 노래 목록이 비어 있어요.'); return; }
         var room = quizRoomKey(msg);
+        if (db.songQuizRooms && db.songQuizRooms[room]) {
+            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n먼저 그 퀴즈를 끝내 주세요.');
+            return;
+        }
         if (!db.dailyQuizRooms || typeof db.dailyQuizRooms !== 'object') db.dailyQuizRooms = {};
         db.dailyQuizRooms[room] = { date: today, songIndex: idx, hintStage: 0 };
         var song = SONGS[idx];
@@ -253,7 +335,10 @@
         if (quiz.date !== today) { delete db.dailyQuizRooms[room]; return false; }
         var song = SONGS[quiz.songIndex];
         if (!song) return false;
-        if (!songAnswerMatches(answer, song)) return false;
+        if (!songAnswerMatches(answer, song)) {
+            say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
+            return true;
+        }
         var userId = db.links[identityOf(msg)];
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
@@ -262,8 +347,6 @@
         var user = db.users[userId];
         if (user.dailyQuizDate === today) {
             say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
-            delete db.dailyQuizRooms[room];
-            saveDb(db);
             return true;
         }
         user.dailyQuizDate = today;
@@ -307,75 +390,19 @@
     // USAGE
     // =========================================================
 
-    function usageText() {
+    function usageText(isAdmin) {
         var lines = [
             '[ FLOVER BOT 사용법 ]',
             '',
             '!가입 — 회원가입',
-            '!연동 회원번호 — 계정 연동',
             '!정보 — 내 정보',
-            '!최애 — 내 최애',
-            '!최애등록 멤버 — 최애 등록',
-            '!최애순위 — 최애 멤버 순위',
-            '!입덕 — 입덕일 확인',
-            '!입덕등록 날짜 — 입덕일 등록',
+            '!연동 회원번호 — 계정 연동',
             '!이름변경 이름 — 이름 변경',
+            '!레벨 [회원번호] — 레벨 확인',
+            '!최애 / !최애등록 멤버 / !최애순위',
+            '!입덕 / !입덕등록 날짜',
+            '!프로필 멤버 — 멤버 프로필',
             '!추천곡 — 랜덤 추천곡',
-            '!노래퀴즈 — 프로미스나인 노래 제목 맞히기',
-            '!앨범퀴즈 — 수록곡을 보고 앨범 이름 맞히기',
-            '!연도퀴즈 — 앨범을 보고 발매 연도 맞히기',
-            '!멤버퀴즈 — 멤버 이름 맞히기',
-            '!초성퀴즈 — 노래 제목 초성 맞히기',
-            '!오답노트 — 틀린 퀴즈 복습',
-            '!힌트 — 진행 중인 퀴즈 힌트',
-            '!포기 — 퀴즈 정답 공개 및 종료',
-            '!퀴즈순위 — 노래 퀴즈 순위',
-            '!멤버퀴즈순위 — 멤버 퀴즈 순위',
-            '!초성퀴즈순위 — 초성 퀴즈 순위',
-            '!레벨 — 내 레벨 확인',
-            '!레벨 회원번호 — 다른 회원 레벨 확인',
-            '!시공표 — 시공표 목록',
-            '!입퇴장 — 입장/퇴장 기록 (전체)',
-            '!입퇴장 방 — 이 방의 입장/퇴장 기록',
-            '!방통계 — 방/전체 통계',
-            '!무력화 — 관리자 전용, 비관리자 명령어 및 시공표 정지/해제',
-            '!사용법 — 명령어 확인',
-            '',
-            '[ 추가 명령어 ]'
-        ];
-
-        for (var i = 0; i < EXTRA_COMMANDS.length; i++) {
-            lines.push(EXTRA_COMMANDS[i]);
-        }
-
-        return lines.join('\n');
-    }
-
-    // =========================================================
-    // TYPO CORRECTION
-    // =========================================================
-
-    var ALL_COMMANDS = [
-        '가입','회원가입','연동','정보','내정보','최애','최애순위','최애등록',
-        '입덕','입덕등록','이름변경','추천곡','노래퀴즈','퀴즈','앨범퀴즈',
-        '연도퀴즈','멤버퀴즈','초성퀴즈','멤버퀴즈순위','초성퀴즈순위','힌트',
-        '포기','퀴즈순위','오답노트','레벨','관리자','관리자확인','시공표',
-        '시간확인','입퇴장','입퇴장미집계','입퇴장미집계초기화','무력화',
-        '프로필','오늘의역사','역사','방통계','데이터정보','백업','복원',
-        '백업정보','상한','사용법','도움말','명령어','help','일일퀴즈','일일퀴즈순위'
-    ];
-
-    function levenshtein(a, b) {
-        a = String(a || ''); b = String(b || '');
-        if (a === b) return 0;
-        if (!a.length) return b.length;
-        if (!b.length) return a.length;
-        var prev = [];
-        for (var j = 0; j <= b.length; j++) prev[j] = j;
-        for (var i = 1; i <= a.length; i++) {
-            var cur = [i];
-            for (var j2 = 1; j2 <= b.length; j2++) {
-                var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
-                cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
-            }
-            prev = cur;
+            '!오늘의역사 — 오늘의 fromis_9 역사',
+            '!노래퀴즈 / !앨범퀴즈 / !연도퀴즈',
+            '!멤버퀴즈 / !초성퀴즈',
