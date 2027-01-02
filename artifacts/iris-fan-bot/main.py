@@ -7,6 +7,7 @@
 import sys
 import os
 import json
+import re
 import threading
 import random
 import math
@@ -82,6 +83,21 @@ HISTORY = [
 # ---- 상수 ----
 SPAM_WINDOW_SEC = 10
 SPAM_MAX_MSG = 5
+JOIN_LEAVE_DEDUP_SEC = 5
+
+# ---- 입퇴장 시스템 문구 (긴 것부터) ----
+JOIN_LEAVE_VERBS = sorted([
+    ("채팅방을 나갔습니다", "leave"),
+    ("방을 나갔습니다", "leave"),
+    ("초대되었습니다", "join"),
+    ("강퇴되었습니다", "leave"),
+    ("추방되었습니다", "leave"),
+    ("참여했습니다", "join"),
+    ("입장했습니다", "join"),
+    ("퇴장했습니다", "leave"),
+    ("들어왔습니다", "join"),
+    ("나갔습니다", "leave"),
+], key=lambda item: len(item[0]), reverse=True)
 
 
 def kst_now():
@@ -115,6 +131,8 @@ def load_db():
         "lastStreakDate": {},
         "msgWindowStart": {},
         "msgWindowCount": {},
+        "unmatchedJoinLeave": [],
+        "joinLeaveRecent": {},
         "backup": None,
     }
 
@@ -221,6 +239,96 @@ def update_streak(uid):
     return streaks[uid]
 
 
+# ---- 입퇴장 파싱 ----
+def parse_join_leave(text):
+    t = str(text or "").strip()
+    if not t:
+        return None
+    core = re.sub(r"[.。]$", "", t).strip()
+    if t != core and t != core + "." and t != core + "。":
+        return None
+    for verb, kind in JOIN_LEAVE_VERBS:
+        if len(core) <= len(verb):
+            continue
+        if not core.endswith(verb):
+            continue
+        prefix = core[:len(core) - len(verb)].strip()
+        m = re.match(r"^(.+)\s*님(?:이)?\s*$", prefix)
+        if not m:
+            continue
+        names = []
+        bad = False
+        for part in re.split(r"[,、·]", m.group(1).strip()):
+            n = re.sub(r"님\s*$", "", part.strip()).strip()
+            if not n:
+                bad = True
+                break
+            if n not in names:
+                names.append(n)
+        if bad or not names:
+            continue
+        return {"names": names, "kind": kind}
+    return None
+
+
+def looks_like_join_leave(text):
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if not re.search(r"님이\s*.+[다요。.]$", t):
+        return False
+    for kw in ("들어", "나갔", "입장", "퇴장", "참여", "초대", "강퇴", "추방"):
+        if kw in t:
+            return True
+    return False
+
+
+def record_unmatched_join_leave(text):
+    lst = db.setdefault("unmatchedJoinLeave", [])
+    for e in lst:
+        if e.get("text") == text:
+            return
+    lst.append({"text": text, "at": time.time()})
+    if len(lst) > 50:
+        del lst[:len(lst) - 50]
+
+
+def handle_join_leave(chat, names, kind, silent=False, dedup=True):
+    if not db.get("joinLog") or not isinstance(db.get("joinLog"), dict):
+        db["joinLog"] = {}
+    room = safe_room_id(chat)
+    room_log = db["joinLog"].setdefault(room, {})
+    recent = db.setdefault("joinLeaveRecent", {})
+    now = time.time()
+    for k in list(recent.keys()):
+        if now - recent[k] > JOIN_LEAVE_DEDUP_SEC * 2:
+            del recent[k]
+    for name in names:
+        if not name:
+            continue
+        key = "%s:%s:%s" % (room, name, kind)
+        if dedup and recent.get(key) is not None and now - recent[key] <= JOIN_LEAVE_DEDUP_SEC:
+            continue
+        recent[key] = now
+        rec = room_log.setdefault(name, {"joins": 0, "leaves": 0})
+        if kind == "join":
+            rec["joins"] = rec.get("joins", 0) + 1
+            welcome = "\n🎉 처음 오셨네요! 환영합니다 🍀" if rec["joins"] == 1 else ""
+            if not silent:
+                chat.reply(
+                    "👋 " + name + "님이 들어왔습니다 "
+                    "(입장 " + str(rec["joins"]) + "회 · 퇴장 " + str(rec.get("leaves", 0)) + "회)"
+                    + welcome
+                )
+        else:
+            rec["leaves"] = rec.get("leaves", 0) + 1
+            if not silent:
+                chat.reply(
+                    "👋 " + name + "님이 나갔습니다 "
+                    "(입장 " + str(rec.get("joins", 0)) + "회 · 퇴장 " + str(rec["leaves"]) + "회)"
+                )
+
+
 # ---- 이벤트 ----
 @bot.on_event("message")
 def on_message(chat: ChatContext):
@@ -231,8 +339,25 @@ def on_message(chat: ChatContext):
             return
 
         uid = safe_uid(chat)
+        jl = parse_join_leave(text)
+
+        # 밴된 사용자는 메시지를 무시하되 입퇴장 횟수는 집계합니다.
         if uid in db.get("banned", {}):
+            if jl:
+                handle_join_leave(chat, jl["names"], jl["kind"], True)
+                save_db(db)
             return
+
+        # 입퇴장 시스템 메시지 감지 (가입 여부와 무관)
+        if jl:
+            handle_join_leave(chat, jl["names"], jl["kind"])
+            save_db(db)
+            return
+
+        # 집계되지 않은 입퇴장 형태 후보를 수집합니다.
+        if looks_like_join_leave(text):
+            record_unmatched_join_leave(text)
+            save_db(db)
 
         # 스팸 방지
         if spam_blocked(uid):
@@ -664,23 +789,19 @@ def handle_banlist(chat):
     chat.reply("🚫 차단 목록 (" + str(len(ids)) + "명)\n· " + "\n· ".join(ids))
 
 
-# ---- 입퇴장 ----
+# ---- 입퇴장 (이벤트 + 시스템 메시지 파싱) ----
 @bot.on_event("new_member")
 def on_new_member(chat: ChatContext):
     global db
     with db_lock:
         name = safe_name(chat)
-        room = safe_room_id(chat)
-        db.setdefault("joinLog", {}).setdefault(room, {}).setdefault(
-            name, {"joins": 0, "leaves": 0}
-        )
-        db["joinLog"][room][name]["joins"] += 1
         uid = safe_uid(chat)
-        if uid not in db.get("banned", {}):
-            chat.reply("👋 " + name + "님이 들어왔습니다")
-            # 신규 사용자 가이드
-            if uid not in db.get("users", {}):
-                chat.reply("[ 안내 ] !가입 으로 가입해 보세요.")
+        banned = uid in db.get("banned", {})
+        if name:
+            handle_join_leave(chat, [name], "join", silent=banned)
+        # 신규 사용자 가이드
+        if not banned and uid not in db.get("users", {}):
+            chat.reply("[ 안내 ] !가입 으로 가입해 보세요.")
         save_db(db)
 
 
@@ -689,14 +810,10 @@ def on_del_member(chat: ChatContext):
     global db
     with db_lock:
         name = safe_name(chat)
-        room = safe_room_id(chat)
-        db.setdefault("joinLog", {}).setdefault(room, {}).setdefault(
-            name, {"joins": 0, "leaves": 0}
-        )
-        db["joinLog"][room][name]["leaves"] += 1
         uid = safe_uid(chat)
-        if uid not in db.get("banned", {}):
-            chat.reply("👋 " + name + "님이 나갔습니다")
+        banned = uid in db.get("banned", {})
+        if name:
+            handle_join_leave(chat, [name], "leave", silent=banned)
         save_db(db)
 
 

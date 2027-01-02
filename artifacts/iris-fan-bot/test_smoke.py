@@ -197,6 +197,39 @@ class SmokeTests(unittest.TestCase):
         main.handle_history(chat)
         self.assertTrue(len(chat.replies) == 1)
 
+    def test_parse_join_leave(self):
+        res = main.parse_join_leave("철수님이 들어왔습니다")
+        self.assertEqual(res, {"names": ["철수"], "kind": "join"})
+        res = main.parse_join_leave("철수님, 영희님이 나갔습니다.")
+        self.assertEqual(res, {"names": ["철수", "영희"], "kind": "leave"})
+        res = main.parse_join_leave("철수님이 초대되었습니다")
+        self.assertEqual(res, {"names": ["철수"], "kind": "join"})
+        self.assertIsNone(main.parse_join_leave("철수님이 밥을 먹었습니다"))
+        self.assertIsNone(main.parse_join_leave("  "))
+
+    def test_on_message_join_leave_parsed(self):
+        room = "r1"
+        main.on_message(FakeChat(uid="999", name="철수", room=room, text="철수님이 들어왔습니다"))
+        self.assertEqual(main.db["joinLog"][room]["철수"]["joins"], 1)
+        chat = FakeChat(uid="999", name="철수", room=room, text="철수님이 나갔습니다")
+        main.on_message(chat)
+        self.assertEqual(main.db["joinLog"][room]["철수"]["leaves"], 1)
+        self.assertTrue(any("나갔습니다" in r for r in chat.replies))
+
+    def test_banned_user_join_leave_counted_silently(self):
+        uid = "777"
+        room = "r1"
+        main.db["banned"] = {uid: True}
+        chat = FakeChat(uid=uid, name="영희", room=room, text="영희님이 들어왔습니다")
+        main.on_message(chat)
+        self.assertEqual(chat.replies, [])
+        self.assertEqual(main.db["joinLog"][room]["영희"]["joins"], 1)
+
+    def test_unmatched_join_leave_recorded(self):
+        chat = FakeChat(uid="999", name="철수", room="r1", text="철수님이 방에 초대되었어요")
+        main.on_message(chat)
+        self.assertTrue(any("초대되었어요" in e["text"] for e in main.db["unmatchedJoinLeave"]))
+
 
 if __name__ == "__main__":
     unittest.main()
