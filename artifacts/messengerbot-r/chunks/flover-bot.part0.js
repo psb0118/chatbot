@@ -377,5 +377,3 @@
     function difficultyLabel(difficulty) {
         if (difficulty === 'easy') return '쉬움 (+5 EXP)';
         if (difficulty === 'hard') return '어려움 (+20 EXP)';
-        return '보통 (+10 EXP)';
-    }
