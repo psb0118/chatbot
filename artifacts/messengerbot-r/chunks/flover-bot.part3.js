@@ -1,3 +1,14 @@
+        var week = Math.floor((days + jan1.getUTCDay()) / 7);
+        return d.getUTCFullYear() + '-W' + week;
+    }
+
+    function currentMonthKey() {
+        var d = new Date(nowMs() + 9 * 3600000);
+        return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
+    }
+
+    function announceMonthlyTop(db, msg) {
+        var key = currentMonthKey();
         var room = quizRoomKey(msg);
         if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
             db.lastMonthAnnounced = {};
@@ -491,19 +502,3 @@
 
         // 예전에는 날짜 문자열만 저장했습니다. 오늘 기록이면 원래 시간대만 인정합니다.
         if (typeof rec === 'string') {
-            if (rec === today) {
-                var oldPeriod = slotPeriod(slot);
-                rec = {
-                    date: today,
-                    AM: oldPeriod === 'AM',
-                    PM: oldPeriod === 'PM'
-                };
-            } else {
-                rec = null;
-            }
-        }
-        if (!rec || typeof rec !== 'object' || rec.date !== today) {
-            rec = { date: today, AM: false, PM: false };
-        }
-
-        if (rec[period]) {
