@@ -39,6 +39,7 @@ global.Log = { e: function () {}, i: function () {} };
 
 const DB_NAME = 'flover_data.json';
 const store = {};
+let failWrites = false;
 global.Database = {
     exists: function (name) {
         return Object.prototype.hasOwnProperty.call(store, name);
@@ -47,6 +48,7 @@ global.Database = {
         return JSON.parse(store[name]);
     },
     writeObject: function (name, obj) {
+        if (failWrites) throw new Error('simulated write failure');
         store[name] = JSON.stringify(obj);
     }
 };
@@ -135,6 +137,7 @@ const failed = [];
 
 function test(name, fn) {
     try {
+        failWrites = false;
         setKst(2027, 1, 2, 2, 0);
         resetDb(baseDb());
         fn();
@@ -278,6 +281,42 @@ test('hash가 없는 동일 닉네임은 방이 다르면 서로 다른 회원�
     assert.ok(has(inA, '765432'));
     const inB = send('!정보', { room: 'roomB', author: { name: '동명이인', hash: null } });
     assert.strictEqual(inB.length, 0);
+});
+
+
+test('관리자 계정이 여러 기기에 연결되어 있으면 임의로 관리자 권한을 부여하지 않음', function () {
+    const db = baseDb();
+    seedUser(db, '874728', '관리자');
+    db.links['h:owner-a'] = '874728';
+    db.links['h:owner-b'] = '874728';
+    resetDb(db);
+    const r = send('!백업', { author: { name: '관리자', hash: 'owner-a' } });
+    assert.ok(has(r, '관리자만 사용할 수 있어요'));
+    assert.deepStrictEqual(readDb().adminIdentityPins['874728'], []);
+});
+
+test('백업 구조가 잘못되면 기존 회원 데이터를 덮어쓰지 않음', function () {
+    const db = baseDb();
+    seedUser(db, '874728', '관리자');
+    db.links['h:admin'] = '874728';
+    seedUser(db, '111111', '보존회원');
+    db.backup = { at: fakeNow, json: JSON.stringify({ users: [], links: {} }) };
+    resetDb(db);
+    const r = send('!복원', { author: { name: '관리자', hash: 'admin' } });
+    assert.ok(has(r, '백업 데이터의 구조가 올바르지 않아 복원을 중단했어요'));
+    assert.strictEqual(readDb().users['111111'].name, '보존회원');
+});
+
+test('데이터 저장 실패 시 최애 등록 성공 메시지를 보내지 않음', function () {
+    const db = baseDb();
+    seedUser(db, '222222', '저장테스트');
+    db.links['h:save-test'] = '222222';
+    resetDb(db);
+    failWrites = true;
+    const r = send('!최애등록 이새롬', { author: { name: '저장테스트', hash: 'save-test' } });
+    failWrites = false;
+    assert.ok(has(r, '데이터 저장에 실패했어요'));
+    assert.strictEqual(readDb().users['222222'].fav, '');
 });
 
 test('hash가 없어도 !이름변경 후 계정이 유지됨', function () {
