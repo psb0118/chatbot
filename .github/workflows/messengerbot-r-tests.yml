@@ -1,0 +1,27 @@
+name: MessengerBot R regression tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'artifacts/messengerbot-r/**'
+      - '.github/workflows/messengerbot-r-tests.yml'
+  pull_request:
+    paths:
+      - 'artifacts/messengerbot-r/**'
+      - '.github/workflows/messengerbot-r-tests.yml'
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: node --check artifacts/messengerbot-r/flover-bot.js
+      - name: Run regression tests
+        run: node artifacts/messengerbot-r/test-flover-bot.cjs
