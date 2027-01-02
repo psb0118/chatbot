@@ -196,6 +196,11 @@ test('관리자 명령은 관리자만 사용하고, 사용법은 관리자에�
     assert.ok(!has(normalUsage, '!상한'));
     assert.ok(!has(normalUsage, '!백업'));
 
+    assert.ok(readDb().adminIdentityPins['874728'].indexOf('h:admin') >= 0);
+    const hijack = send('!연동 874728', { author: { name: '일반회원', hash: 'normal' } });
+    assert.ok(has(hijack, '관리자 계정은 기존에 등록된 기기에서만 연동할 수 있어요'));
+    assert.strictEqual(readDb().links['h:normal'], '111111');
+
     const adminUsage = send('!사용법', { author: { name: '관리자', hash: 'admin' } });
     assert.ok(has(adminUsage, '[ 관리자 명령어 ]'));
     assert.ok(has(adminUsage, '!백업'));
@@ -226,11 +231,11 @@ test('입퇴장 문구를 집계하고 최근 기록에 누가 나갔는지 표�
     db.links['h:user-1'] = '222222';
     resetDb(db);
 
-    assert.ok(has(send('철수님이 들어왔습니다.'), '철수님이 들어왔습니다'));
+    assert.ok(has(send('철수님이 들어왔습니다.'), '🍀 안녕하세요! 어서 오세요.'));
     assert.ok(has(send('영희님이 나가셨습니다.'), '영희님이 나갔습니다'));
     assert.ok(has(send('민수님이 나갔습니다.'), '민수님이 나갔습니다'));
     assert.ok(has(send('방장님이 철수님을 내보냈습니다.'), '철수님이 나갔습니다'));
-    assert.ok(has(send('지수님이 초대되었습니다.'), '지수님이 들어왔습니다'));
+    assert.ok(has(send('지수님이 초대되었습니다.'), '🍀 안녕하세요! 어서 오세요.'));
 
     const saved = readDb();
     assert.deepStrictEqual(saved.joinLog.roomA['철수'], { joins: 1, leaves: 1 });
@@ -249,6 +254,30 @@ test('입퇴장 문구를 집계하고 최근 기록에 누가 나갔는지 표�
     assert.ok(has(roomStats, '(이 방)'));
     assert.ok(has(roomStats, '[ 최근 입퇴장 ]'));
     assert.ok(has(roomStats, '퇴장 민수'));
+});
+
+
+test('여러 명 입장 인사는 한 번만 보내고 3초 이내 중복 이벤트는 집계하지 않음', function () {
+    const first = send('철수, 영희님이 들어왔습니다.');
+    assert.strictEqual(first.length, 1);
+    assert.ok(has(first, '🍀 안녕하세요! 어서 오세요.'));
+    const second = send('철수, 영희님이 들어왔습니다.');
+    assert.strictEqual(second.length, 0);
+    const db = readDb();
+    assert.strictEqual(db.joinLog.roomA['철수'].joins, 1);
+    assert.strictEqual(db.joinLog.roomA['영희'].joins, 1);
+    assert.strictEqual(db.joinEvents.length, 2);
+});
+
+test('hash가 없는 동일 닉네임은 방이 다르면 서로 다른 회원으로 취급', function () {
+    const db = baseDb();
+    seedUser(db, '765432', '동명이인');
+    db.links['n:roomA:동명이인'] = '765432';
+    resetDb(db);
+    const inA = send('!정보', { room: 'roomA', author: { name: '동명이인', hash: null } });
+    assert.ok(has(inA, '765432'));
+    const inB = send('!정보', { room: 'roomB', author: { name: '동명이인', hash: null } });
+    assert.strictEqual(inB.length, 0);
 });
 
 test('hash가 없어도 !이름변경 후 계정이 유지됨', function () {
