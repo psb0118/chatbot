@@ -1774,10 +1774,10 @@
         var lines = [title];
 
         for (var i = 0; i < names.length && i < 20; i++) {
-            var r = agg[names[i]];
+            var row = agg[names[i]];
             lines.push(
                 (i + 1) + '위. ' + names[i] +
-                ' — 입장 ' + (r.joins || 0) + '회 · 퇴장 ' + (r.leaves || 0) + '회'
+                ' — 입장 ' + (row.joins || 0) + '회 · 퇴장 ' + (row.leaves || 0) + '회'
             );
         }
 
