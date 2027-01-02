@@ -1,6 +1,3 @@
-        }
-
-        rec[period] = true;
         user.timeSlots[slot.code] = rec;
         addExp(user, CONFIG.TIMETABLE_EXP);
         saveDb(db);
@@ -177,7 +174,7 @@
                 rec.joins = (rec.joins || 0) + 1;
 
                 var welcome = rec.joins === 1
-                    ? '\n🎉 처음 오셨네요! 환영합니다 🍀'
+                    ? '\n🍀 안녕하세요! 어서 오세요.\n이곳에서 즐겁고 좋은 시간 보내세요!\n공지사항도 꼭 확인해 주세요.'
                     : '';
 
                 say(
