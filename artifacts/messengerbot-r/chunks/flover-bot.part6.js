@@ -1,13 +1,70 @@
+            '!힌트 / !포기 — 진행 중인 퀴즈 힌트·정답',
+            '!퀴즈순위 / !멤버퀴즈순위 / !초성퀴즈순위',
+            '!일일퀴즈 / !일일퀴즈순위',
+            '!오답노트 — 틀린 퀴즈 복습',
+            '!시공표 / !시간확인 — 시공표 목록·현재 시간',
+            '!입퇴장 [방] — 입장/퇴장 기록',
+            '!방통계 / !데이터정보 — 통계·데이터 현황',
+            '!사용법 — 명령어 확인'
+        ];
+
+        if (isAdmin) {
+            lines.push('');
+            lines.push('[ 관리자 명령어 ]');
+            lines.push('!관리자 / !관리자확인 — 관리자 여부 확인');
+            lines.push('!무력화 — 비관리자 명령어·시공표 정지/해제');
+            lines.push('!상한 일일/방 <숫자> / !상한 상태 — EXP 상한');
+            lines.push('!백업 / !복원 / !백업정보 — 데이터 백업·복원');
+            lines.push('!입퇴장미집계 / !입퇴장미집계초기화 — 미집계 후보');
+        }
+
+        return lines.join('\n');
+    }
+
+    // =========================================================
+    // TYPO CORRECTION
+    // =========================================================
+
+    var COMMON_COMMANDS = [
+        '가입','회원가입','연동','정보','내정보','최애','최애순위','최애등록',
+        '입덕','입덕등록','이름변경','추천곡','노래퀴즈','퀴즈','앨범퀴즈',
+        '연도퀴즈','멤버퀴즈','초성퀴즈','멤버퀴즈순위','초성퀴즈순위','힌트',
+        '포기','퀴즈순위','오답노트','레벨','시공표','시간확인','입퇴장',
+        '프로필','오늘의역사','역사','방통계','데이터정보','사용법','도움말',
+        '명령어','help','일일퀴즈','일일퀴즈순위'
+    ];
+    var ADMIN_COMMANDS = [
+        '관리자','관리자확인','입퇴장미집계','입퇴장미집계초기화',
+        '무력화','백업','복원','백업정보','상한'
+    ];
+
+    function levenshtein(a, b) {
+        a = String(a || ''); b = String(b || '');
+        if (a === b) return 0;
+        if (!a.length) return b.length;
+        if (!b.length) return a.length;
+        var prev = [];
+        for (var j = 0; j <= b.length; j++) prev[j] = j;
+        for (var i = 1; i <= a.length; i++) {
+            var cur = [i];
+            for (var j2 = 1; j2 <= b.length; j2++) {
+                var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+                cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
+            }
+            prev = cur;
         }
         return prev[b.length];
     }
 
-    function suggestCommands(input) {
+    function suggestCommands(input, isAdmin) {
         var cmd = String(input || '').toLowerCase();
         if (!cmd) return [];
+        var list = isAdmin
+            ? COMMON_COMMANDS.concat(ADMIN_COMMANDS)
+            : COMMON_COMMANDS;
         var scored = [];
-        for (var i = 0; i < ALL_COMMANDS.length; i++) {
-            var c = ALL_COMMANDS[i];
+        for (var i = 0; i < list.length; i++) {
+            var c = list[i];
             var d = levenshtein(cmd, c.toLowerCase());
             scored.push({ cmd: c, d: d });
         }
@@ -67,8 +124,13 @@
 
             var signupMatch = text.match(/^[!！]\s*(가입|회원가입)\s*$/);
             var registeredUser = currentUser(db, msg);
+            var preCommand = text.replace(/^[!！]\s*/, '').split(/\s+/)[0] || '';
+            var preAllowed = signupMatch ||
+                preCommand === '사용법' || preCommand === '도움말' ||
+                preCommand === '명령어' || preCommand === 'help' ||
+                preCommand === '연동';
 
-            if (!registeredUser && !signupMatch) {
+            if (!registeredUser && !preAllowed) {
                 return;
             }
 
@@ -78,7 +140,9 @@
             db.messageCount = (db.messageCount || 0) + 1;
             if (db.messageCount >= 100) {
                 db.messageCount = 0;
-                say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                if (admin) {
+                    say(msg, '💾 메시지가 100개 쌓였어요. !백업 으로 데이터를 백업해 두세요.');
+                }
             }
 
             var slot = findSlot(text);
@@ -233,10 +297,12 @@
                     break;
 
                 case '입퇴장미집계':
+                    if (!requireAdmin(db, msg)) break;
                     handleUnmatchedJoinLeave(db, msg);
                     break;
 
                 case '입퇴장미집계초기화':
+                    if (!requireAdmin(db, msg)) break;
                     handleUnmatchedJoinLeaveClear(db, msg);
                     break;
 
@@ -262,18 +328,22 @@
                     break;
 
                 case '백업':
+                    if (!requireAdmin(db, msg)) break;
                     handleBackup(db, msg);
                     break;
 
                 case '복원':
+                    if (!requireAdmin(db, msg)) break;
                     handleRestore(db, msg);
                     break;
 
                 case '백업정보':
+                    if (!requireAdmin(db, msg)) break;
                     handleBackupInfo(db, msg);
                     break;
 
                 case '상한':
+                    if (!requireAdmin(db, msg)) break;
                     handleCap(db, msg, args);
                     break;
 
@@ -281,11 +351,11 @@
                 case '도움말':
                 case '명령어':
                 case 'help':
-                    say(msg, usageText());
+                    say(msg, usageText(admin));
                     break;
 
                 default:
-                    var sugg = suggestCommands(command);
+                    var sugg = suggestCommands(command, admin);
                     var msg2 = '알 수 없는 명령어예요: ' + command;
                     if (sugg.length > 0) {
                         msg2 += '\n혹시 ' + sugg.map(function (c) { return '!' + c; }).join(', ') + ' 를 의미하셨나요?';
