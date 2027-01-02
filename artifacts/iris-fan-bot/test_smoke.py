@@ -258,6 +258,37 @@ class SmokeTests(unittest.TestCase):
         main.handle_command(chat2, "!입퇴장미집계", "874728")
         self.assertTrue(any("후보가 없어요" in r for r in chat2.replies))
 
+    def test_monthly_top3_badges(self):
+        main.db["users"] = {
+            "1": {"name": "A", "exp": 500, "level": 3, "badges": []},
+            "2": {"name": "B", "exp": 400, "level": 3, "badges": []},
+            "3": {"name": "C", "exp": 300, "level": 2, "badges": []},
+            "4": {"name": "D", "exp": 100, "level": 2, "badges": []},
+        }
+        chat = FakeChat(uid="999", room="r1")
+        main.announce_monthly_top(chat)
+        self.assertTrue(any("🏆 이번 달 EXP 상위 3명" in r for r in chat.replies))
+        self.assertTrue(any("1위. A — 500 EXP" in r for r in chat.replies))
+        self.assertTrue(any("3위. C — 300 EXP" in r for r in chat.replies))
+        self.assertIn("월간 TOP1", main.db["users"]["1"]["badges"])
+        self.assertIn("월간 TOP2", main.db["users"]["2"]["badges"])
+        self.assertIn("월간 TOP3", main.db["users"]["3"]["badges"])
+        self.assertEqual(main.db["users"]["4"]["badges"], [])
+        chat2 = FakeChat(uid="999", room="r1")
+        main.announce_monthly_top(chat2)
+        self.assertEqual(chat2.replies, [])
+
+    def test_auto_backup_every_100_messages(self):
+        main.db["messageCount"] = 99
+        chat = FakeChat(uid="874728", name="t", room="r1", text="!사용법")
+        main.on_message(chat)
+        self.assertEqual(main.db["messageCount"], 0)
+        self.assertIsInstance(main.db["backup"], str)
+        snap = __import__("json").loads(main.db["backup"])
+        self.assertIn("users", snap)
+        self.assertIn("at", snap)
+        self.assertTrue(any("자동 백업" in r for r in chat.replies))
+
 
 if __name__ == "__main__":
     unittest.main()

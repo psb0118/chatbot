@@ -84,6 +84,7 @@ HISTORY = [
 SPAM_WINDOW_SEC = 10
 SPAM_MAX_MSG = 5
 JOIN_LEAVE_DEDUP_SEC = 5
+AUTO_BACKUP_MESSAGES = 100
 
 # ---- 입퇴장 시스템 문구 (긴 것부터) ----
 JOIN_LEAVE_VERBS = sorted([
@@ -133,6 +134,7 @@ def load_db():
         "msgWindowCount": {},
         "unmatchedJoinLeave": [],
         "joinLeaveRecent": {},
+        "lastMonthAnnounced": "",
         "backup": None,
     }
 
@@ -348,6 +350,9 @@ def on_message(chat: ChatContext):
                 save_db(db)
             return
 
+        # 월간 TOP3 뱃지 (월 1회)
+        announce_monthly_top(chat)
+
         # 입퇴장 시스템 메시지 감지 (가입 여부와 무관)
         if jl:
             handle_join_leave(chat, jl["names"], jl["kind"])
@@ -394,8 +399,9 @@ def on_message(chat: ChatContext):
                 return
             record_activity(uid)
 
-        # 메시지 카운트
+        # 메시지 카운트 + 자동 백업 (100메시지마다)
         db["messageCount"] = db.get("messageCount", 0) + 1
+        maybe_auto_backup(chat)
 
         save_db(db)
 
@@ -649,6 +655,56 @@ def handle_attendance(chat, uid):
     streak = update_streak(uid)
     user["streakDays"] = streak
     chat.reply("출석 완료! 연속 %d일" % streak)
+
+
+# ---- 월간 TOP3 뱃지 ----
+def announce_monthly_top(chat):
+    now = kst_now()
+    key = "%04d-%02d" % (now.year, now.month)
+    if db.get("lastMonthAnnounced") == key:
+        return
+    db["lastMonthAnnounced"] = key
+    rows = []
+    for uid, u in (db.get("users") or {}).items():
+        if not isinstance(u, dict):
+            continue
+        rows.append({"id": uid, "name": u.get("name", ""), "exp": u.get("exp", 0) or 0})
+    rows.sort(key=lambda r: -r["exp"])
+    if len(rows) < 3:
+        return
+    lines = ["🏆 이번 달 EXP 상위 3명"]
+    for i in range(3):
+        lines.append("%d위. %s — %d EXP" % (i + 1, rows[i]["name"], rows[i]["exp"]))
+        winner = (db.get("users") or {}).get(rows[i]["id"])
+        if winner is not None:
+            badges = winner.setdefault("badges", [])
+            badge = "월간 TOP%d" % (i + 1)
+            if badge not in badges:
+                badges.append(badge)
+    chat.reply("\n".join(lines))
+
+
+# ---- 자동 백업 ----
+def maybe_auto_backup(chat):
+    if db.get("messageCount", 0) < AUTO_BACKUP_MESSAGES:
+        return
+    db["messageCount"] = 0
+    auto_snap = {
+        "users": db.get("users", {}),
+        "banned": db.get("banned", {}),
+        "joinLog": db.get("joinLog", {}),
+        "dailyQuizRooms": db.get("dailyQuizRooms", {}),
+        "dailyQuizScores": db.get("dailyQuizScores", {}),
+        "wrongQuizRooms": db.get("wrongQuizRooms", {}),
+        "quizWrong": db.get("quizWrong", {}),
+        "streakDays": db.get("streakDays", {}),
+        "lastStreakDate": db.get("lastStreakDate", {}),
+        "unmatchedJoinLeave": db.get("unmatchedJoinLeave", []),
+        "timetableReminded": db.get("timetableReminded", {}),
+        "at": time.time(),
+    }
+    db["backup"] = json.dumps(auto_snap, ensure_ascii=False)
+    chat.reply("💾 메시지가 100개 쌓였어요. 자동 백업을 저장했어요.")
 
 
 # ---- 생일 자동 축하 ----
