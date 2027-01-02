@@ -382,4 +382,3 @@
             var s = db.dailyQuizScores[id];
             if (!s || s.week !== wk) continue;
             var u = db.users[id];
-            if (!u) continue;
