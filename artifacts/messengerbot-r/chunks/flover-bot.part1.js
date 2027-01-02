@@ -1,15 +1,3 @@
-        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
-        if (difficulty === 'hard') return '어려움 (+20 EXP)';
-        return '보통 (+10 EXP)';
-    }
-
-    function normalizeDifficulty(value) {
-        var v = String(value || '').trim();
-        if (v === '쉬움' || v === 'easy') return 'easy';
-        if (v === '어려움' || v === 'hard') return 'hard';
-        return 'normal';
-    }
-
     function quizReward(difficulty) {
         if (difficulty === 'easy') return 5;
         if (difficulty === 'hard') return 20;
@@ -58,7 +46,7 @@
         quiz.question = getQuizQuestionFromQuiz(quiz);
         quiz.difficulty = difficulty;
         db.songQuizRooms[room] = quiz;
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) { delete db.songQuizRooms[room]; return; }
         say(msg, quiz.question + '\n난이도: ' + difficultyLabel(difficulty));
     }
 
@@ -101,7 +89,7 @@
             var todayHint = kstDay(nowMs());
             if (daily && daily.date === todayHint && SONGS[daily.songIndex]) {
                 daily.hintStage = Math.min((daily.hintStage || 0) + 1, 3);
-                saveDb(db);
+                if (!saveOrNotify(db, msg)) return;
                 say(msg, '[ 일일 퀴즈 추가 힌트 ' + daily.hintStage + ' ]\n' +
                     getSongQuizHint(SONGS[daily.songIndex], daily.hintStage));
                 return;
@@ -114,8 +102,7 @@
             return;
         }
         quiz.hintStage = Math.min((quiz.hintStage || 0) + 1, 3);
-        saveDb(db);
-
+        if (!saveOrNotify(db, msg)) return;
         if (quiz.kind === 'member') {
             var mname = MEMBERS[quiz.memberIndex];
             var hstage = quiz.hintStage || 0;
@@ -170,7 +157,7 @@
             if (daily && daily.date === todayGiveUp && SONGS[daily.songIndex]) {
                 var dailyAnswer = SONGS[daily.songIndex].title;
                 delete db.dailyQuizRooms[room];
-                saveDb(db);
+                if (!saveOrNotify(db, msg)) return;
                 say(msg, '일일 퀴즈 종료! 정답은 ' + dailyAnswer + ' 입니다.\n내일 다시 만나요 🍀');
                 return;
             }
@@ -183,7 +170,7 @@
         }
         var answer = getQuizAnswerFromQuiz(quiz);
         delete db.songQuizRooms[room];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) return;
         say(msg, '퀴즈 종료! 정답은 ' + answer + ' 입니다.\n다음 퀴즈: !노래퀴즈 / !앨범퀴즈 / !연도퀴즈 / !멤버퀴즈 / !초성퀴즈');
     }
 
@@ -235,7 +222,7 @@
             db[scoreKey][userId].correct = (db[scoreKey][userId].correct || 0) + 1;
             addExp(db.users[userId], quizReward(quiz.difficulty || 'normal'));
             delete db.songQuizRooms[room];
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) return true;
             var ans = getQuizAnswerFromQuiz(quiz);
             say(msg,
                 '정답입니다!\n' + ans + '\n' +
@@ -251,7 +238,7 @@
             };
             user.quizWrong.push(wrongEntry);
             if (user.quizWrong.length > 20) user.quizWrong = user.quizWrong.slice(-20);
-            saveDb(db);
+            if (!saveOrNotify(db, msg)) return true;
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
         }
         return true;
@@ -365,3 +352,18 @@
     // =========================================================
     // USER IDENTITY
     // =========================================================
+
+    function identityOf(msg) {
+        var author = msg.author || {};
+        if (author.hash) return 'h:' + author.hash;
+        // hash가 없으면 방 이름과 닉네임을 함께 사용해 다른 방의 동명이인과 분리합니다.
+        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
+        return 'n:' + String(msg.room || 'default') + ':' + name;
+    }
+
+    function rememberIdentityAliases(db, msg, userId) {
+        var author = msg.author || {};
+        var name = String(author.name || '').replace(/^\s+|\s+$/g, '');
+        if (!name || name === '알수없음' || !userId || !db.users[userId]) return;
+        var nameKey = 'n:' + String(msg.room || 'default') + ':' + name;
+        var existing = db.links[nameKey];
