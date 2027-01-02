@@ -1,3 +1,20 @@
+    }
+
+    function handleBackupInfo(db, msg) {
+        if (!db.backup || typeof db.backup.json !== 'string') {
+            say(msg, '백업이 없어요. !백업 으로 생성해 주세요.');
+            return;
+        }
+        say(msg, '백업 시각: ' + formatKst(db.backup.at));
+    }
+
+    function handleCap(db, msg, args) {
+        if (!db.settings || typeof db.settings !== 'object')
+            db.settings = { expDailyCap: 0, expRoomCap: 0 };
+        var sub = args[0];
+        var n = parseInt(args[1], 10);
+        if (sub === '일일') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
             db.settings.expDailyCap = n;
             say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
         } else if (sub === '방') {
@@ -364,21 +381,3 @@
         var wk = currentWeekKey();
         if (!db.dailyQuizScores[userId] || db.dailyQuizScores[userId].week !== wk) {
             db.dailyQuizScores[userId] = { week: wk, count: 0 };
-        }
-        db.dailyQuizScores[userId].count = (db.dailyQuizScores[userId].count || 0) + 1;
-        delete db.dailyQuizRooms[room];
-        saveDb(db);
-        say(msg, '정답입니다! 오늘의 일일 퀴즈 완료 🎉\n' + song.title + '\n+50 EXP 적립!\n주간 순위: !일일퀴즈순위');
-        return true;
-    }
-
-    function handleDailyQuizRanking(db, msg) {
-        var wk = currentWeekKey();
-        var rows = [];
-        for (var id in db.dailyQuizScores || {}) {
-            if (!db.dailyQuizScores.hasOwnProperty(id)) continue;
-            var s = db.dailyQuizScores[id];
-            if (!s || s.week !== wk) continue;
-            var u = db.users[id];
-            if (!u) continue;
-            rows.push({ name: u.name, count: s.count || 0 });
