@@ -14,7 +14,10 @@
 
         // !무력화 명령어를 사용할 수 있는 관리자 회원번호
         // !정보 명령어로 본인 회원번호를 확인한 뒤 아래 배열에 문자열로 입력하세요.
-        ADMIN_USER_IDS: ['874728']
+        ADMIN_USER_IDS: ['874728'],
+        // 선택 사항: 기존 관리자 연결이 모호할 때 신뢰할 기기 키를 직접 고정합니다.
+        // 예: ['h:기기식별해시'] — 공개 채팅에 공유하지 마세요.
+        ADMIN_IDENTITY_KEYS: []
 
         // 무력화는 관리자가 다시 !무력화를 입력할 때까지 유지됩니다.
     };
@@ -375,3 +378,15 @@
     }
 
     function difficultyLabel(difficulty) {
+        if (difficulty === 'easy') return '쉬움 (+5 EXP)';
+        if (difficulty === 'hard') return '어려움 (+20 EXP)';
+        return '보통 (+10 EXP)';
+    }
+
+    function normalizeDifficulty(value) {
+        var v = String(value || '').trim();
+        if (v === '쉬움' || v === 'easy') return 'easy';
+        if (v === '어려움' || v === 'hard') return 'hard';
+        return 'normal';
+    }
+
