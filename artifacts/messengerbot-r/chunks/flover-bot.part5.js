@@ -1,3 +1,14 @@
+        if (sub === '일일') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 일일 <숫자>'); return; }
+            db.settings.expDailyCap = n;
+            say(msg, '일일 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
+        } else if (sub === '방') {
+            if (isNaN(n) || n < 0) { say(msg, '사용법: !상한 방 <숫자>'); return; }
+            db.settings.expRoomCap = n;
+            say(msg, '방 EXP 상한을 ' + (n === 0 ? '해제' : n + ' EXP') + '로 설정했어요.');
+        } else if (sub === '상태') {
+            say(msg,
+                '[ EXP 상한 ]\n' +
                 '일일: ' + (db.settings.expDailyCap || 0) + '\n' +
                 '방: ' + (db.settings.expRoomCap || 0) + '\n' +
                 '0이면 해제입니다.'
@@ -271,7 +282,7 @@
                 return;
             }
 
-            var myId = db.links[identityOf(msg)];
+            var myId = linkedUserId(db, msg);
 
             say(msg, levelLines(myId, mine).join('\n'));
             return;
@@ -339,7 +350,7 @@
             say(msg, '아쉽지만 정답이 아니에요. 다시 맞혀 보세요!');
             return true;
         }
-        var userId = db.links[identityOf(msg)];
+        var userId = linkedUserId(db, msg);
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
@@ -372,37 +383,3 @@
             if (!s || s.week !== wk) continue;
             var u = db.users[id];
             if (!u) continue;
-            rows.push({ name: u.name, count: s.count || 0 });
-        }
-        rows.sort(function (a, b) { return b.count - a.count; });
-        if (rows.length === 0) {
-            say(msg, '이번 주 일일 퀴즈 정답 기록이 없어요.');
-            return;
-        }
-        var lines = ['[ 일일 퀴즈 주간 순위 ]'];
-        for (var i = 0; i < rows.length && i < 10; i++) {
-            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].count + '일');
-        }
-        say(msg, lines.join('\n'));
-    }
-
-    // =========================================================
-    // USAGE
-    // =========================================================
-
-    function usageText(isAdmin) {
-        var lines = [
-            '[ FLOVER BOT 사용법 ]',
-            '',
-            '!가입 — 회원가입',
-            '!정보 — 내 정보',
-            '!연동 회원번호 — 계정 연동',
-            '!이름변경 이름 — 이름 변경',
-            '!레벨 [회원번호] — 레벨 확인',
-            '!최애 / !최애등록 멤버 / !최애순위',
-            '!입덕 / !입덕등록 날짜',
-            '!프로필 멤버 — 멤버 프로필',
-            '!추천곡 — 랜덤 추천곡',
-            '!오늘의역사 — 오늘의 fromis_9 역사',
-            '!노래퀴즈 / !앨범퀴즈 / !연도퀴즈',
-            '!멤버퀴즈 / !초성퀴즈',
