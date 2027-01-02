@@ -1,88 +1,46 @@
-
-    function identityOf(msg) {
-        var author = msg.author || {};
-        var hash = author.hash;
-
-        if (hash) {
-            return 'h:' + hash;
-        }
-
-        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
-        // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
-        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
-        return 'n:' + name;
-    }
-
-    // hash가 메시지마다 누락되거나 바뀌는 환경을 위해 닉네임 별칭도 보조 키로 보관합니다.
-    // 같은 닉네임이 서로 다른 회원번호에 연결되면 모호한 별칭으로 표시하고 자동 연결하지 않습니다.
-    function rememberIdentityAliases(db, msg, userId) {
-        var author = msg.author || {};
-        var name = String(author.name || '').replace(/^\s+|\s+$/g, '');
-        if (!name || name === '알수없음' || !userId || !db.users[userId]) return;
-
-        var nameKey = 'n:' + name;
-        var existing = db.links[nameKey];
-
         if (existing === '__AMBIGUOUS__') return;
         if (existing && db.users[existing] && existing !== userId) {
             db.links[nameKey] = '__AMBIGUOUS__';
             return;
         }
-
         db.links[nameKey] = userId;
     }
 
     function linkedUserId(db, msg) {
         var identity = identityOf(msg);
         var direct = db.links[identity];
-
+        if (direct === '__AMBIGUOUS__') return false;
         if (direct && db.users[direct]) {
             rememberIdentityAliases(db, msg, direct);
             return direct;
         }
-
-        // hash가 없거나 변경된 경우, 이전에 안전하게 등록한 닉네임 별칭으로 복구합니다.
-        var authorName = String((msg.author && msg.author.name) || '')
-            .replace(/^\s+|\s+$/g, '');
-        if (authorName && authorName !== '알수없음') {
-            var nameKey = 'n:' + authorName;
-            var alias = db.links[nameKey];
-
-            if (alias === '__AMBIGUOUS__') return false;
-            if (alias && db.users[alias]) {
-                db.links[identity] = alias;
-                rememberIdentityAliases(db, msg, alias);
-                return alias;
-            }
+        var author = msg.author || {};
+        var authorName = String(author.name || '').replace(/^\s+|\s+$/g, '');
+        if (!authorName || authorName === '알수없음') return null;
+        var roomNameKey = 'n:' + String(msg.room || 'default') + ':' + authorName;
+        var alias = db.links[roomNameKey];
+        if (alias === '__AMBIGUOUS__') return false;
+        if (alias && db.users[alias]) {
+            db.links[identity] = alias;
+            rememberIdentityAliases(db, msg, alias);
+            return alias;
         }
-
-        // 이전 버전의 'n:방이름:닉네임' 연결을 새 전역 키로 안전하게 이전합니다.
-        if (identity.indexOf('n:') !== 0) return null;
-        var name = identity.substring(2);
-        var legacyIds = {};
-        var legacyKeys = [];
-
-        for (var key in db.links) {
-            if (!db.links.hasOwnProperty(key)) continue;
-            if (key.indexOf('n:') !== 0 || key === identity) continue;
-            if (key.slice(-(name.length + 1)) !== ':' + name) continue;
-
-            var id = db.links[key];
-            if (id && db.users[id]) {
-                legacyIds[id] = true;
-                legacyKeys.push(key);
+        // 구버전 전역 닉네임 키는 hash가 없는 기기에서만 한 번 이전합니다.
+        if (!author.hash) {
+            var legacyNameKey = 'n:' + authorName;
+            var legacyAlias = db.links[legacyNameKey];
+            if (legacyAlias === '__AMBIGUOUS__') return false;
+            if (legacyAlias && db.users[legacyAlias]) {
+                db.links[identity] = legacyAlias;
+                var pins = db.adminIdentityPins && db.adminIdentityPins[legacyAlias];
+                if (Array.isArray(pins)) {
+                    for (var pi = 0; pi < pins.length; pi++) {
+                        if (pins[pi] === legacyNameKey) pins[pi] = identity;
+                    }
+                }
+                rememberIdentityAliases(db, msg, legacyAlias);
+                return legacyAlias;
             }
-        }
-
-        var ids = Object.keys(legacyIds);
-        if (ids.length > 1) return false; // 동명이인 계정을 임의로 합치지 않습니다.
-        if (ids.length === 1) {
-            db.links[identity] = ids[0];
-            for (var i = 0; i < legacyKeys.length; i++) {
-                delete db.links[legacyKeys[i]];
-            }
-            rememberIdentityAliases(db, msg, ids[0]);
-            return ids[0];
         }
         return null;
     }
@@ -187,7 +145,7 @@
 
     function emptyDb() {
         return {
-            version: 6,
+            version: 7,
             users: {},
             links: {},
             songQuizRooms: {},
@@ -207,7 +165,8 @@
             dailyQuizRooms: {},
             dailyQuizScores: {},
             lastMonthAnnounced: {},
-            adminAlerts: []
+            adminAlerts: [],
+            adminIdentityPins: {}
         };
     }
 
@@ -234,17 +193,31 @@
 
         var db = emptyDb();
 
-        db.version = 6;
+        db.version = 7;
 
         db.users = raw.users &&
             typeof raw.users === 'object'
             ? raw.users
             : {};
 
-        db.links = raw.links &&
-            typeof raw.links === 'object'
-            ? raw.links
-            : {};
+        db.links = raw.links && typeof raw.links === 'object' && !Array.isArray(raw.links) ? raw.links : {};
+
+        db.adminIdentityPins = raw.adminIdentityPins && typeof raw.adminIdentityPins === 'object' && !Array.isArray(raw.adminIdentityPins)
+            ? raw.adminIdentityPins : {};
+        // 관리자 연결이 단일 해시로 확인될 때만 해당 기기를 자동 고정합니다.
+        var configuredAdminIds = CONFIG.ADMIN_USER_IDS || [];
+        for (var api = 0; api < configuredAdminIds.length; api++) {
+            var adminId = String(configuredAdminIds[api] || '');
+            if (!adminId || Object.prototype.hasOwnProperty.call(db.adminIdentityPins, adminId)) continue;
+            var hashKeys = [], nameKeys = [];
+            for (var lk in db.links) {
+                if (!db.links.hasOwnProperty(lk) || db.links[lk] !== adminId) continue;
+                if (lk.indexOf('h:') === 0) hashKeys.push(lk);
+                else if (lk.indexOf('n:') === 0) nameKeys.push(lk);
+            }
+            var candidates = hashKeys.length ? hashKeys : nameKeys;
+            db.adminIdentityPins[adminId] = candidates.length === 1 ? [candidates[0]] : [];
+        }
 
         db.songQuizRooms = raw.songQuizRooms &&
             typeof raw.songQuizRooms === 'object'
@@ -364,6 +337,12 @@
         }
     }
 
+    function saveOrNotify(db, msg) {
+        if (saveDb(db)) return true;
+        say(msg, '데이터 저장에 실패했어요. 잠시 후 다시 시도해 주세요.');
+        return false;
+    }
+
     // =========================================================
     // MESSAGE
     // =========================================================
@@ -454,3 +433,13 @@
         var d = new Date(nowMs() + 9 * 3600000);
         var jan1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
         var days = Math.floor((d.getTime() - jan1.getTime()) / 86400000);
+        var week = Math.floor((days + jan1.getUTCDay()) / 7);
+        return d.getUTCFullYear() + '-W' + week;
+    }
+
+    function currentMonthKey() {
+        var d = new Date(nowMs() + 9 * 3600000);
+        return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1);
+    }
+
+    function announceMonthlyTop(db, msg) {
