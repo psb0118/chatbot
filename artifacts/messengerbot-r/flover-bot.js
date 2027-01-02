@@ -753,7 +753,7 @@
 
         // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
         // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
-        var name = String(author.name || '알수없음').replace(/^\\s+|\\s+$/g, '');
+        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
         return 'n:' + name;
     }
 
