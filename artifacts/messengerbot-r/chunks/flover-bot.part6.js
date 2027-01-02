@@ -1,7 +1,21 @@
+            say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
+            return true;
+        }
+        var user = db.users[userId];
+        if (user.dailyQuizDate === today) {
+            say(msg, '오늘의 일일 퀴즈는 이미 완료했어요.');
+            return true;
+        }
+        user.dailyQuizDate = today;
+        addExp(user, 50);
+        if (!db.dailyQuizScores || typeof db.dailyQuizScores !== 'object') db.dailyQuizScores = {};
+        var wk = currentWeekKey();
+        if (!db.dailyQuizScores[userId] || db.dailyQuizScores[userId].week !== wk) {
+            db.dailyQuizScores[userId] = { week: wk, count: 0 };
         }
         db.dailyQuizScores[userId].count = (db.dailyQuizScores[userId].count || 0) + 1;
         delete db.dailyQuizRooms[room];
-        saveDb(db);
+        if (!saveOrNotify(db, msg)) return true;
         say(msg, '정답입니다! 오늘의 일일 퀴즈 완료 🎉\n' + song.title + '\n+50 EXP 적립!\n주간 순위: !일일퀴즈순위');
         return true;
     }
@@ -157,7 +171,6 @@
 
             if (jl) {
                 handleJoinLeave(db, msg, jl.names, jl.kind);
-                saveDb(db);
                 return;
             }
 
