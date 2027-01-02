@@ -2627,6 +2627,29 @@
 
         if (!text) return;
 
+        // 오픈채팅 입장 환영 메시지 수신 여부 진단
+        // 일반 대화나 다른 메시지는 기록하지 않고, 지정된 환영 문구만 기록합니다.
+        if (text.indexOf('플하! 와주셔서 감사합니다') !== -1) {
+            var welcomeAuthor = '';
+            var welcomeAuthorKeys = '';
+            try {
+                if (msg.author) {
+                    welcomeAuthor = String(msg.author.name || msg.author.nickname || '');
+                    welcomeAuthorKeys = Object.keys(msg.author).join(',');
+                }
+            } catch (welcomeDebugError) {
+                welcomeAuthor = '작성자 정보 확인 실패';
+            }
+
+            Log.i(
+                '[입장진단] 환영 메시지 수신' +
+                ' | room=' + String(msg.room || '') +
+                ' | author=' + welcomeAuthor +
+                ' | authorKeys=' + welcomeAuthorKeys +
+                ' | content=' + text
+            );
+        }
+
         var db = loadDb();
         var command = '';
 
