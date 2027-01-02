@@ -1,3 +1,30 @@
+
+    function normalizeDifficulty(value) {
+        var v = String(value || '').trim();
+        if (v === '쉬움' || v === 'easy') return 'easy';
+        if (v === '어려움' || v === 'hard') return 'hard';
+        return 'normal';
+    }
+
+    function quizReward(difficulty) {
+        if (difficulty === 'easy') return 5;
+        if (difficulty === 'hard') return 20;
+        return 10;
+    }
+
+    function handleSongQuiz(db, msg, mode, difficulty) {
+        var user = needUser(db, msg);
+        if (!user) return;
+        mode = mode || 'song';
+        difficulty = normalizeDifficulty(difficulty);
+        if (!db.songQuizRooms || typeof db.songQuizRooms !== 'object') db.songQuizRooms = {};
+        var room = quizRoomKey(msg);
+        if (db.songQuizRooms[room]) {
+            say(msg, '이 방에는 이미 진행 중인 퀴즈가 있어요.\n!힌트 또는 !포기로 진행해 주세요.');
+            return;
+        }
+        var dailyActive = db.dailyQuizRooms && db.dailyQuizRooms[room];
+        if (dailyActive && dailyActive.date === kstDay(nowMs())) {
             say(msg, '이 방에는 진행 중인 일일 퀴즈가 있어요.\n먼저 일일 퀴즈를 끝내 주세요.');
             return;
         }
@@ -176,7 +203,7 @@
         var quiz = db.songQuizRooms && db.songQuizRooms[room];
         if (!quiz) return false;
         if (quiz.kind !== 'member' && (typeof quiz.songIndex !== 'number' || !SONGS[quiz.songIndex])) return false;
-        var userId = db.links[identityOf(msg)];
+        var userId = linkedUserId(db, msg);
         if (!userId || !db.users[userId]) {
             say(msg, '정답 기록을 남기려면 먼저 !가입을 해 주세요.');
             return true;
@@ -343,66 +370,5 @@
             return 'h:' + hash;
         }
 
-        return 'n:' + msg.room + ':' +
-            (author.name || '알수없음');
-    }
-
-    function displayNameOf(msg) {
-        var name = (msg.author && msg.author.name) || '알수없음';
-
-        return String(name).replace(/^\s+|\s+$/g, '');
-    }
-
-    // =========================================================
-    // UTILITIES
-    // =========================================================
-
-    function matchMember(text) {
-        var raw = String(text || '')
-            .replace(/\s/g, '')
-            .toLowerCase();
-
-        if (!raw) return null;
-
-        var exact = null;
-        var partial = [];
-
-        for (var i = 0; i < MEMBERS.length; i++) {
-            var flat = MEMBERS[i]
-                .replace(/\s/g, '')
-                .toLowerCase();
-
-            if (flat === raw) {
-                exact = MEMBERS[i];
-            } else if (flat.indexOf(raw) >= 0) {
-                partial.push(MEMBERS[i]);
-            }
-        }
-
-        if (exact) return exact;
-        if (partial.length === 1) return partial[0];
-
-        return null;
-    }
-
-    function parseDateInput(text) {
-        var raw = String(text || '')
-            .replace(/\s/g, '')
-            .replace(/년/g, '-')
-            .replace(/월/g, '-')
-            .replace(/일/g, '');
-
-        var m = raw.match(
-            /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/
-        );
-
-        if (!m) return null;
-
-        var year = Number(m[1]);
-        var month = Number(m[2]);
-        var day = Number(m[3]);
-
-        if (month < 1 || month > 12 || day < 1 || day > 31) {
-            return null;
-        }
-
+        // hash를 제공하지 않는 환경에서는 방 이름을 키에 넣지 않습니다.
+        // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
