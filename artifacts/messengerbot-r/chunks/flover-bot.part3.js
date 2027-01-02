@@ -1,3 +1,90 @@
+            db.lastMonthAnnounced = {};
+        if (db.lastMonthAnnounced[room] === key) return;
+        var rows = [];
+        for (var id in db.users || {}) {
+            if (!db.users.hasOwnProperty(id)) continue;
+            var u = db.users[id];
+            if (!u) continue;
+            var exp = u.expMonthKey === key ? (u.monthExp || 0) : 0;
+            rows.push({ name: u.name, exp: exp });
+        }
+        rows.sort(function (a, b) { return b.exp - a.exp; });
+        if (rows.length < 3 || rows[0].exp <= 0) return;
+        db.lastMonthAnnounced[room] = key;
+        var lines = ['🏆 이번 달 EXP 상위 3명'];
+        for (var i = 0; i < 3; i++) {
+            lines.push((i + 1) + '위. ' + rows[i].name + ' — ' + rows[i].exp + ' EXP');
+        }
+        say(msg, lines.join('\n'));
+    }
+
+    function addExp(user, amount) {
+        user.totalExp = Math.max(
+            0,
+            (user.totalExp || 0) + amount
+        );
+        var mk = currentMonthKey();
+        if (user.expMonthKey !== mk) {
+            user.expMonthKey = mk;
+            user.monthExp = 0;
+        }
+        user.monthExp = Math.max(0, (user.monthExp || 0) + amount);
+    }
+
+    function recordActivity(db, msg) {
+        var user = currentUser(db, msg);
+
+        if (!user) return;
+
+        var now = nowMs();
+
+        if (
+            now - (user.lastMessageAt || 0) <
+            CONFIG.MESSAGE_COOLDOWN_MS
+        ) {
+            return;
+        }
+
+        var cap = (db.settings && typeof db.settings.expDailyCap === 'number')
+            ? db.settings.expDailyCap : 0;
+        var roomCap = (db.settings && typeof db.settings.expRoomCap === 'number')
+            ? db.settings.expRoomCap : 0;
+        var day = kstDay(now);
+
+        if (cap > 0) {
+            if (user.expDate !== day) {
+                user.expDate = day;
+                user.expToday = 0;
+            }
+            if ((user.expToday || 0) + CONFIG.EXP_PER_MESSAGE > cap) {
+                return;
+            }
+        }
+
+        if (roomCap > 0) {
+            if (!db.roomExp || typeof db.roomExp !== 'object') db.roomExp = {};
+            var room = quizRoomKey(msg);
+            if (!db.roomExp[room] || typeof db.roomExp[room] !== 'object')
+                db.roomExp[room] = {};
+            if (db.roomExp[room].date !== day) {
+                db.roomExp[room] = { date: day, amount: 0 };
+            }
+            if (db.roomExp[room].amount + CONFIG.EXP_PER_MESSAGE > roomCap) {
+                return;
+            }
+            db.roomExp[room].amount += CONFIG.EXP_PER_MESSAGE;
+        }
+
+        var today = day;
+        if (user.lastStreakDate !== today) {
+            var yesterday = kstDay(now - 86400000);
+            if (user.lastStreakDate === yesterday) {
+                user.streakDays = (user.streakDays || 0) + 1;
+            } else {
+                user.streakDays = 1;
+            }
+            user.lastStreakDate = today;
+        }
 
         user.lastMessageAt = now;
         addExp(user, CONFIG.EXP_PER_MESSAGE);
@@ -12,7 +99,12 @@
 
     function handleSignUp(db, msg) {
         var identity = identityOf(msg);
-        var linked = db.links[identity];
+        var linked = linkedUserId(db, msg);
+
+        if (linked === false) {
+            say(msg, '같은 닉네임으로 연결된 기존 계정이 여러 개 있어요. 중복 가입을 막기 위해 가입을 중단했어요. 기존 회원번호로 !연동을 진행해 주세요.');
+            return;
+        }
 
         if (linked && db.users[linked]) {
             say(
@@ -49,8 +141,12 @@
         };
 
         db.links[identity] = id;
+        rememberIdentityAliases(db, msg, id);
 
-        saveDb(db);
+        if (!saveDb(db)) {
+            say(msg, '회원가입 정보 저장에 실패했어요. 잠시 후 다시 !가입을 시도해 주세요.');
+            return;
+        }
 
         say(
             msg,
@@ -80,11 +176,16 @@
         }
 
         var identity = identityOf(msg);
-        var linked = db.links[identity];
+        var linked = linkedUserId(db, msg);
         var changed = !!(linked && linked !== code && db.users[linked]);
 
         db.links[identity] = code;
-        saveDb(db);
+        rememberIdentityAliases(db, msg, code);
+
+        if (!saveDb(db)) {
+            say(msg, '회원 연동 정보 저장에 실패했어요. 잠시 후 다시 !연동을 시도해 주세요.');
+            return;
+        }
 
         say(
             msg,
@@ -103,7 +204,7 @@
 
         if (!user) return;
 
-        var id = db.links[identityOf(msg)];
+        var id = linkedUserId(db, msg);
 
         say(
             msg,
@@ -221,7 +322,7 @@
 
         var before = user.name;
         var oldIdentity = identityOf(msg);
-        var oldId = db.links[oldIdentity];
+        var oldId = linkedUserId(db, msg);
 
         user.name = name;
 
@@ -306,7 +407,7 @@
     }
 
     function isTimeBypassAdmin(db, msg) {
-        var linkedId = db.links[identityOf(msg)];
+        var linkedId = linkedUserId(db, msg);
         if (!linkedId || !db.users[linkedId]) return false;
 
         var admins = CONFIG.ADMIN_USER_IDS || [];
@@ -406,3 +507,4 @@
         if (rec[period]) {
             say(msg, '⏳ 〈' + slot.code + '〉 ' + period + ' 은 오늘 이미 받았어요.\n' +
                 slotBothText(slot) + ' 중 반대 시간대에 다시 받을 수 있어요 🍀');
+            return;
