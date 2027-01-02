@@ -1,3 +1,5 @@
+        // 같은 사람이 여러 방에서 가입해도 하나의 계정으로 연결되게 합니다.
+        var name = String(author.name || '알수없음').replace(/^\s+|\s+$/g, '');
         return 'n:' + name;
     }
 
@@ -453,6 +455,3 @@
 
     function announceMonthlyTop(db, msg) {
         var key = currentMonthKey();
-        var room = quizRoomKey(msg);
-        if (!db.lastMonthAnnounced || typeof db.lastMonthAnnounced !== 'object')
-            db.lastMonthAnnounced = {};
