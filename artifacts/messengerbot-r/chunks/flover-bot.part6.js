@@ -1,3 +1,4 @@
+            if (!u) continue;
             rows.push({ name: u.name, count: s.count || 0 });
         }
         rows.sort(function (a, b) { return b.count - a.count; });
